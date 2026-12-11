@@ -233,7 +233,9 @@ Su ; 3 ; 10</textarea></label>
       <div class="row" style="margin-top:8px">
         <label class="inl"><input id="lCut" type="checkbox"> <b>Kes</b></label>
         <label class="inl"><input id="lEject" type="checkbox" checked> Son etiketi dışarı çıkar (yırtılabilsin)</label>
+        <label class="inl"><input id="lCont" type="checkbox"> Sürekli kağıt (fiş rulosu / kesilmemiş etiket)</label>
       </div>
+      <p class="hint" id="lblInfo" style="color:#fbbf24"></p>
       <div class="row" style="margin-top:8px">
         <label class="inl">Kesim yanlış mı? Kesik, etiketin <b>üst kenarından</b> kaç mm aşağıda? <input id="lCutAt" type="number" step="0.5" min="0" max="200" style="width:80px"></label>
         <button id="btnCutFix" class="sec sm">Kesimi düzelt</button>
@@ -325,7 +327,7 @@ const store = {
 };
 const PERSIST = ['paper','customW','copies','cut','feed','cp','beep','drawer','fsize','font','align','lh','margin','bold','invert','asImage',
   'rTitle','rSub','rNo','rCur','rVat','rDisc','rItems','rFoot','rQr','rPay','rAutoNo','rDate','dither','thresh','contrast','imgScale',
-  'cType','cData','qrSize','qrEc','bcH','bcW','bcHri','lLang','lW','lH','lGap','lDpi','lRot','lOffX','lOffY','lDens','lSpeed','lPos','lCutDist','lCutMode','lCut','lEject','dTitle','dCodeLbl','dCode','dSubLbl','dSub','dQr','dFont','dPad','dShowQr','dInvCode','dFrame','dBoldSub','dBulk','dQty','text'];
+  'cType','cData','qrSize','qrEc','bcH','bcW','bcHri','lLang','lW','lH','lGap','lDpi','lRot','lOffX','lOffY','lDens','lSpeed','lPos','lCutDist','lCutMode','lCut','lEject','lCont','dTitle','dCodeLbl','dCode','dSubLbl','dSub','dQr','dFont','dPad','dShowQr','dInvCode','dFrame','dBoldSub','dBulk','dQty','text'];
 for (const id of PERSIST) {
   const el = $(id), v = store.get(id, null);
   if (v !== null) { if (el.type === 'checkbox') el.checked = v; else el.value = v; }
@@ -757,7 +759,12 @@ function tsplJob(cv, qty) {
 // ---- ESC/POS label stream (receipt printer + label roll) ----
 // Head position is tracked in "rows" from the start of the first label of a job.
 let lblState = { skip: 0 }; // rows to feed at next job start to reach a label start
-function feedRows(n) { const o = []; n = Math.round(n); while (n > 0) { const k = Math.min(255, n); o.push(ESC, 0x4a, k); n -= k; } return o; }
+// Paper feed as blank raster rows. This printer ignores ESC J (feed n dots), but it always advances for image rows.
+function feedRows(n) {
+  n = Math.round(n); const o = [];
+  while (n > 0) { const k = Math.min(255, n); o.push(GS, 0x76, 0x30, 0x00, 1, 0, k, 0, ...new Array(k).fill(0)); n -= k; }
+  return o;
+}
 function labelX(cvW) {
   const d = lv('lDpi') || 8, head = paperW(), pos = $('lPos').value;
   let x = pos === 'center' ? (head - cvW) / 2 : pos === 'right' ? head - cvW : 0;
@@ -772,27 +779,28 @@ function escposLabelJob(cvs) {
   const h = prep[0].height, gap = Math.round(lv('lGap') * d), pitch = h + gap, half = Math.round(gap / 2);
   const D = Math.round(lv('lCutDist') * d), cutOn = $('lCut').checked, each = $('lCutMode').value === 'each', eject = $('lEject').checked;
   const out = [[ESC, 0x40, ESC, 0x32], feedRows(lblState.skip + Math.max(0, Math.round(lv('lOffY') * d)))];
-  let pos = 0, slot = 0, wasted = 0;
+  const cont = $('lCont').checked; // continuous paper: no physical labels to line up with
+  let pos = 0, start = 0, wasted = 0;
   const feedTo = r => { if (r > pos) { out.push(feedRows(r - pos)); pos = r; } };
+  const nextSlot = (from, minStart) => cont ? from + gap : Math.max(minStart, Math.ceil(from / pitch) * pitch);
   prep.forEach((img, i) => {
     const last = i === prep.length - 1;
-    feedTo(slot * pitch); out.push(raster(img)); pos = slot * pitch + h;
+    feedTo(start); out.push(raster(img)); pos = start + h;
     const cutHere = cutOn && (each || last);
     if (cutHere) {
       // GS V 66 n: the PRINTER feeds the last printed line to its own cutter (+ n units) and cuts.
-      // Feed and cut happen inside one command, so they cannot get out of order.
       out.push([GS, 0x56, 0x42, Math.min(255, half)]);
-      pos = slot * pitch + h + half + D;        // where the head ends up (D only used to find the next label)
-      const next = Math.ceil(pos / pitch);      // first label start not yet passed
-      if (!last) wasted += next - slot - 1;
-      slot = next;
+      pos = start + h + half + D;
+      const ns = cont ? pos : nextSlot(pos, start + pitch);
+      if (!last && !cont) wasted += Math.round((ns - (start + pitch)) / pitch);
+      start = ns;
     } else if (last && eject) {
-      feedTo(slot * pitch + h + half + D);      // bring last label out to the tear bar
-      slot = Math.ceil(pos / pitch);
-    } else { slot++; }
+      feedTo(start + h + half + D);
+      start = cont ? pos : nextSlot(pos, start + pitch);
+    } else { start += pitch; }
   });
-  if (!(cutOn || eject)) feedTo(slot * pitch);
-  lblState.skip = (slot * pitch - pos + pitch) % pitch;
+  if (!(cutOn || eject)) feedTo(start);
+  lblState.skip = cont ? 0 : Math.max(0, start - pos);
   lblState.lastWasted = wasted;
   return concat(out);
 }
@@ -883,7 +891,7 @@ $('btnCpTable').onclick = async () => {
     await job(parts);
   } catch (e) { fail(e); }
 };
-$('btnFeed').onclick = () => send([ESC,0x64,5]).catch(fail);
+$('btnFeed').onclick = () => send(feedRows(120)).catch(fail);
 $('btnCutNow').onclick = () => send([GS,0x56,0x42,0x00]).catch(fail);
 $('btnDrawer').onclick = () => send([ESC,0x70,0,25,250]).catch(fail);
 $('btnHex').onclick = () => { try { const b = $('hex').value.trim().split(/[\s,]+/).filter(Boolean).map(h => { const v = parseInt(h, 16); if (isNaN(v) || v > 255) throw new Error('Geçersiz hex: ' + h); return v; }); send(b).catch(fail); } catch (e) { fail(e); } };
@@ -891,7 +899,19 @@ $('btnHex').onclick = () => { try { const b = $('hex').value.trim().split(/[\s,]
 // ---------- Preview ----------
 function placeholder(text, h = 120) { const W = paperW(), cv = newCanvas(W, h), x = cv.getContext('2d'); x.strokeStyle = '#999'; x.setLineDash([6, 4]); x.strokeRect(W/2 - h/2 + 4, 4, h - 8, h - 8); x.font = '16px sans-serif'; x.textAlign = 'center'; x.fillStyle = '#666'; x.fillText(text, W/2, h/2 - 8); return cv; }
 function stack(cvs) { const W = paperW(), h = cvs.reduce((a, c) => a + c.height, 0), out = newCanvas(W, h), x = out.getContext('2d'); let y = 0; for (const c of cvs) { x.drawImage(c, 0, y); y += c.height; } return out; }
-function preview() {
+function lblInfo() {
+  const el = $('lblInfo'); if (!el) return;
+  if ($('lLang').value === 'tspl') { el.textContent = 'TSPL: aralığı ve kesimi etiket yazıcısı kendisi yönetir.'; return; }
+  const H = lv('lH'), g = lv('lGap'), D = lv('lCutDist'), pitch = H + g;
+  let t = `Etiket aralığı ${pitch} mm (${H} + ${g}).`;
+  if ($('lCut').checked && $('lCutMode').value === 'each') {
+    if ($('lCont').checked) t += ` Her kesimde etiketler arası boş alan ≈ ${(g / 2 + D).toFixed(1)} mm olur (kesici ${D} mm ileride).`;
+    else { const skip = Math.ceil((H + g / 2 + D) / pitch) - 1;
+      t += skip > 0 ? ` ⚠ Her kesimde ${skip} etiket boş geçilir; kağıtta etiketler arası ${(skip * pitch + g).toFixed(1)} mm görünür. Fiş kağıdıyla deniyorsan "Sürekli kağıt"ı işaretle; israfsız kesim için "İş sonunda" seç.` : ' Her kesimde atlama yok.'; }
+  }
+  el.textContent = t;
+}
+function preview() { lblInfo();
   let cv;
   try {
     if (tab === 'text') cv = binarize(renderBlocks(textBlocks(), paperW(), $('invert').checked));
