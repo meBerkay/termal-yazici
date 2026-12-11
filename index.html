@@ -1,0 +1,915 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Termal Yazıcı</title>
+<style>
+  :root { --bg:#111418; --card:#1b2026; --line:#2c333b; --fg:#e8eaed; --mut:#9aa3ad; --acc:#3b82f6; --ok:#22c55e; --err:#ef4444; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--fg); }
+  main { max-width:820px; margin:0 auto; padding:14px; }
+  h1 { font-size:20px; margin:4px 0 12px; display:flex; justify-content:space-between; align-items:center; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px; margin-bottom:12px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .row + .row { margin-top:8px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:8px 12px; }
+  button { background:var(--acc); color:#fff; border:0; border-radius:8px; padding:10px 14px; font-size:15px; cursor:pointer; }
+  button.sec { background:#2c333b; }
+  button.sm { padding:6px 10px; font-size:13px; }
+  button:disabled { opacity:.45; cursor:default; }
+  select, textarea, input { background:#0d1013; color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:7px 8px; font-size:15px; }
+  input[type=checkbox], input[type=radio] { padding:0; }
+  input[type=range] { padding:0; width:100%; }
+  textarea { width:100%; min-height:130px; font-family:ui-monospace,Menlo,Consolas,monospace; }
+  label { color:var(--mut); font-size:13px; display:flex; flex-direction:column; gap:3px; }
+  label.inl { flex-direction:row; align-items:center; gap:6px; }
+  #status { font-size:14px; color:var(--mut); margin:8px 0 0; }
+  #status.ok { color:var(--ok); } #status.err { color:var(--err); }
+  #log { font:12px ui-monospace,Menlo,monospace; color:var(--mut); white-space:pre-wrap; max-height:140px; overflow:auto; }
+  .tabs { display:flex; gap:4px; flex-wrap:wrap; margin-bottom:10px; }
+  .tabs button { background:transparent; border:1px solid var(--line); color:var(--mut); }
+  .tabs button.on { background:var(--acc); border-color:var(--acc); color:#fff; }
+  .pane { display:none; } .pane.on { display:block; }
+  .preview { background:#0d1013; border-radius:8px; padding:10px; text-align:center; overflow:auto; max-height:520px; }
+  canvas { background:#fff; max-width:100%; image-rendering:pixelated; box-shadow:0 0 0 1px #444; }
+  .hint { color:var(--mut); font-size:12px; margin:6px 0 0; }
+  .badge { font-size:12px; padding:3px 8px; border-radius:20px; background:#2c333b; color:var(--mut); }
+  .badge.ok { background:#14532d; color:#bbf7d0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Termal Yazıcı <span id="badge" class="badge">bağlı değil</span></h1>
+
+  <!-- CONNECTION + PAPER -->
+  <div class="card">
+    <div class="row">
+      <button id="btnUsb">USB ile bağlan</button>
+      <button id="btnSerial" class="sec">Seri/COM</button>
+      <button id="btnDisc" class="sec" disabled>Kes</button>
+      <span style="flex:1"></span>
+      <button id="btnRuler" class="sec need" disabled>Genişlik testi</button>
+    </div>
+    <p id="status">Bağlı değil</p>
+    <div class="grid" style="margin-top:8px">
+      <label>Kağıt
+        <select id="paper">
+          <option value="384">58 mm · 384 nokta</option>
+          <option value="512">72 mm · 512 nokta</option>
+          <option value="576" selected>80 mm · 576 nokta</option>
+          <option value="640">80 mm geniş · 640 nokta</option>
+          <option value="custom">Özel…</option>
+        </select>
+      </label>
+      <label>Özel genişlik (nokta)<input id="customW" type="number" value="576" min="96" max="832" step="8"></label>
+      <label>Kopya<input id="copies" type="number" value="1" min="1" max="20"></label>
+      <label>Kesim
+        <select id="cut"><option value="partial">Kısmi kes</option><option value="full">Tam kes</option><option value="none">Kesme</option></select>
+      </label>
+      <label>Sonda boşluk (satır)<input id="feed" type="number" value="4" min="0" max="20"></label>
+      <label>Kod sayfası (metin modu)<input id="cp" type="number" value="13" min="0" max="255"></label>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <label class="inl"><input id="beep" type="checkbox"> Bitince bip</label>
+      <label class="inl"><input id="drawer" type="checkbox"> Çekmece aç</label>
+    </div>
+    <p class="hint">Genişlik testi kenarlara cetvel basar: iki kenar çizgisi de tam görünüyorsa genişlik doğru. Kesik çıkarsa bir alt değeri seç.</p>
+  </div>
+
+  <!-- TABS -->
+  <div class="card">
+    <div class="tabs">
+      <button data-tab="text" class="on">Metin</button>
+      <button data-tab="receipt">Fiş</button>
+      <button data-tab="image">Resim</button>
+      <button data-tab="code">QR / Barkod</button>
+      <button data-tab="label">Etiket</button>
+      <button data-tab="tools">Araçlar</button>
+    </div>
+
+    <!-- TEXT -->
+    <div class="pane on" id="p-text">
+      <textarea id="text">MERHABA DÜNYA
+Türkçe test: ÇĞİÖŞÜ çğıöşü
+Bu satır uzun olduğunda kağıt genişliğine göre otomatik olarak alt satıra kayar.</textarea>
+      <div class="grid" style="margin-top:8px">
+        <label>Yazı boyutu <input id="fsize" type="number" value="28" min="10" max="120"></label>
+        <label>Yazı tipi
+          <select id="font">
+            <option value='Menlo, Consolas, "DejaVu Sans Mono", monospace'>Eş aralıklı</option>
+            <option value='-apple-system, "Segoe UI", Roboto, Arial, sans-serif'>Sans</option>
+            <option value='Georgia, "Times New Roman", serif'>Serif</option>
+            <option value='"Arial Black", Impact, sans-serif'>Kalın başlık</option>
+          </select>
+        </label>
+        <label>Hizalama
+          <select id="align"><option value="left">Sol</option><option value="center">Orta</option><option value="right">Sağ</option></select>
+        </label>
+        <label>Satır aralığı <input id="lh" type="number" value="1.25" min="0.8" max="3" step="0.05"></label>
+        <label>Kenar boşluğu (nokta) <input id="margin" type="number" value="0" min="0" max="80"></label>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <label class="inl"><input id="bold" type="checkbox"> Kalın</label>
+        <label class="inl"><input id="invert" type="checkbox"> Ters (beyaz yazı)</label>
+        <label class="inl"><input id="asImage" type="checkbox" checked> Görüntü olarak bas (Türkçe garantili)</label>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button id="btnPrintText" class="need" disabled>Yazdır</button>
+        <select id="tplList"><option value="">— şablon —</option></select>
+        <button id="btnTplSave" class="sec sm">Şablon kaydet</button>
+        <button id="btnTplDel" class="sec sm">Sil</button>
+      </div>
+      <p class="hint">Satırın başına <b>## </b> yazarsan o satır büyük ve ortalı, <b>--</b> yazarsan tam genişlikte çizgi olur.</p>
+    </div>
+
+    <!-- RECEIPT -->
+    <div class="pane" id="p-receipt">
+      <div class="grid">
+        <label>İşletme adı <input id="rTitle" value="BERKAY KAFE"></label>
+        <label>Alt başlık / adres <input id="rSub" value="İstanbul · 0212 000 00 00"></label>
+        <label>Fiş no <input id="rNo" value="0001"></label>
+        <label>Para birimi <input id="rCur" value="TL"></label>
+        <label>KDV % (dahil) <input id="rVat" type="number" value="10" min="0" max="50"></label>
+        <label>İndirim % <input id="rDisc" type="number" value="0" min="0" max="100"></label>
+      </div>
+      <label style="margin-top:8px"><span>Ürünler (her satır: <b>ad ; adet ; birim fiyat</b>)</span>
+        <textarea id="rItems">Çay ; 2 ; 20
+Simit ; 1 ; 15
+Türk kahvesi ; 1 ; 60
+Su ; 3 ; 10</textarea></label>
+      <div class="grid" style="margin-top:8px">
+        <label>Alt not <input id="rFoot" value="Teşekkür ederiz, yine bekleriz!"></label>
+        <label>QR içeriği (boş = yok) <input id="rQr" value="https://ornek.com"></label>
+        <label>Ödeme
+          <select id="rPay"><option>Nakit</option><option>Kredi kartı</option><option>Havale/EFT</option><option>Yemek kartı</option></select>
+        </label>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <label class="inl"><input id="rAutoNo" type="checkbox" checked> Her baskıda fiş no artsın</label>
+        <label class="inl"><input id="rDate" type="checkbox" checked> Tarih/saat</label>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button id="btnPrintReceipt" class="need" disabled>Fişi yazdır</button>
+      </div>
+    </div>
+
+    <!-- IMAGE -->
+    <div class="pane" id="p-image">
+      <div class="row">
+        <button id="btnPickImg" class="sec">Resim seç…</button>
+        <span class="hint" id="imgName">Resim yok · panodan yapıştırabilirsin (Ctrl/Cmd+V)</span>
+      </div>
+      <div class="grid" style="margin-top:8px">
+        <label>Yöntem
+          <select id="dither"><option value="fs">Floyd–Steinberg</option><option value="atk">Atkinson</option><option value="th">Eşik (logo/yazı)</option></select>
+        </label>
+        <label>Eşik / parlaklık <input id="thresh" type="range" min="40" max="220" value="128"></label>
+        <label>Kontrast <input id="contrast" type="range" min="50" max="200" value="100"></label>
+        <label>Genişlik % <input id="imgScale" type="range" min="20" max="100" value="100"></label>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <label class="inl"><input id="imgRot" type="checkbox"> 90° döndür</label>
+        <label class="inl"><input id="imgInv" type="checkbox"> Renkleri ters çevir</label>
+      </div>
+      <div class="row" style="margin-top:10px"><button id="btnPrintImg" class="need" disabled>Resmi yazdır</button></div>
+      <input id="file" type="file" accept="image/*" hidden>
+    </div>
+
+    <!-- QR / BARCODE -->
+    <div class="pane" id="p-code">
+      <div class="grid">
+        <label>Tür
+          <select id="cType">
+            <option value="qr">QR kod</option>
+            <option value="c128">CODE128</option>
+            <option value="ean13">EAN-13</option>
+            <option value="c39">CODE39</option>
+          </select>
+        </label>
+        <label>İçerik <input id="cData" value="https://ornek.com"></label>
+        <label>QR boyut (1–16) <input id="qrSize" type="number" value="8" min="1" max="16"></label>
+        <label>QR hata düzeltme
+          <select id="qrEc"><option value="48">L</option><option value="49" selected>M</option><option value="50">Q</option><option value="51">H</option></select>
+        </label>
+        <label>Barkod yükseklik <input id="bcH" type="number" value="80" min="20" max="255"></label>
+        <label>Barkod çizgi kalınlığı (2–6) <input id="bcW" type="number" value="3" min="2" max="6"></label>
+        <label>Okunur yazı
+          <select id="bcHri"><option value="2">Altta</option><option value="1">Üstte</option><option value="0">Yok</option></select>
+        </label>
+        <label>Üst yazı (opsiyonel) <input id="cCaption" value=""></label>
+      </div>
+      <div class="row" style="margin-top:10px"><button id="btnPrintCode" class="need" disabled>Yazdır</button></div>
+      <p class="hint">QR ve barkodlar yazıcının kendi komutlarıyla basılır (keskin çıkar). Önizlemede sadece yer tutucu görünür.</p>
+    </div>
+
+    <!-- LABEL -->
+    <div class="pane" id="p-label">
+      <div class="grid">
+        <label>Yazıcı dili
+          <select id="lLang"><option value="escpos" selected>Fiş yazıcı (ESC/POS)</option><option value="tspl">Etiket yazıcı (TSPL)</option></select>
+        </label>
+        <label>Etiket genişliği (mm) <input id="lW" type="number" value="40" min="10" max="110" step="0.5"></label>
+        <label>Etiket yüksekliği (mm) <input id="lH" type="number" value="20" min="10" max="200" step="0.5"></label>
+        <label>Etiketler arası boşluk (mm) <input id="lGap" type="number" value="2" min="0" max="10" step="0.1"></label>
+        <label>Çözünürlük
+          <select id="lDpi"><option value="8">203 dpi (8 nokta/mm)</option><option value="12">300 dpi (12 nokta/mm)</option></select>
+        </label>
+        <label>Yön
+          <select id="lRot"><option value="0">Normal</option><option value="180">180° çevir</option><option value="90">90° döndür (dikey rulo)</option></select>
+        </label>
+        <label>Kaydırma X (mm) <input id="lOffX" type="number" value="0" min="-10" max="60" step="0.5"></label>
+        <label>Kaydırma Y (mm) <input id="lOffY" type="number" value="0" min="-10" max="20" step="0.5"></label>
+        <label>Koyuluk (TSPL 1–15) <input id="lDens" type="number" value="10" min="1" max="15"></label>
+        <label>Hız (TSPL 1–6) <input id="lSpeed" type="number" value="3" min="1" max="6"></label>
+        <label>Etiket konumu (fiş yazıcı)
+          <select id="lPos"><option value="left">Sola dayalı</option><option value="center">Ortada</option><option value="right">Sağa dayalı</option></select>
+        </label>
+        <label>Kesici/yırtma mesafesi (mm) <input id="lCutDist" type="number" value="12.5" min="0" max="40" step="0.5"></label>
+        <label>Kesim modu
+          <select id="lCutMode"><option value="end">İş sonunda (israfsız)</option><option value="each">Her etiketten sonra (aradaki etiket boş geçer)</option></select>
+        </label>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <label class="inl"><input id="lCut" type="checkbox"> <b>Kes</b></label>
+        <label class="inl"><input id="lEject" type="checkbox" checked> Son etiketi dışarı çıkar (yırtılabilsin)</label>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <label class="inl">Kesim yanlış mı? Kesik, etiketin <b>üst kenarından</b> kaç mm aşağıda? <input id="lCutAt" type="number" step="0.5" min="0" max="200" style="width:80px"></label>
+        <button id="btnCutFix" class="sec sm">Kesimi düzelt</button>
+      </div>
+
+      <h3 style="font-size:14px;margin:16px 0 8px">Tasarım</h3>
+      <div class="grid">
+        <label>Başlık <input id="dTitle" value="TOMMY 3-PIECE VEST SET"></label>
+        <label>Kod etiketi <input id="dCodeLbl" value="ÜRÜN KODU:"></label>
+        <label>Kod <input id="dCode" value="7085"></label>
+        <label>Alt başlık <input id="dSubLbl" value="BODY NUMBER"></label>
+        <label>Alt değer <input id="dSub" value="44-46-48-50"></label>
+        <label>QR içeriği (<code>{kod}</code> <code>{beden}</code> <code>{baslik}</code>) <input id="dQr" value="{kod}"></label>
+        <label>Yazı tipi
+          <select id="dFont">
+            <option value='Arial, Helvetica, sans-serif'>Arial</option>
+            <option value='"Arial Black", Impact, sans-serif'>Arial Black</option>
+            <option value='"Helvetica Neue", Helvetica, sans-serif'>Helvetica</option>
+            <option value='Verdana, sans-serif'>Verdana</option>
+          </select>
+        </label>
+        <label>Kenar boşluğu (mm) <input id="dPad" type="number" value="1.5" min="0" max="5" step="0.5"></label>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <label class="inl"><input id="dShowQr" type="checkbox" checked> QR</label>
+        <label class="inl"><input id="dInvCode" type="checkbox" checked> Kod siyah kutuda</label>
+        <label class="inl"><input id="dFrame" type="checkbox"> Çerçeve</label>
+        <label class="inl"><input id="dBoldSub" type="checkbox"> Alt değer kalın</label>
+      </div>
+
+      <h3 style="font-size:14px;margin:16px 0 8px">Toplu baskı</h3>
+      <label><span>Her satır bir ürün: <b>kod ; alt değer ; başlık ; adet</b> (boş bırakılanlar yukarıdan alınır)</span>
+        <textarea id="dBulk" style="min-height:90px" placeholder="7085 ; 44-46-48-50 ; TOMMY 3-PIECE VEST SET ; 5
+7086 ; 46-48-50 ; ; 3"></textarea></label>
+      <div class="row" style="margin-top:8px">
+        <label class="inl">Adet (tekli baskı) <input id="dQty" type="number" value="1" min="1" max="500" style="width:80px"></label>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button id="btnPrintLabel" class="need" disabled>Bu etiketi yazdır</button>
+        <button id="btnPrintBulk" class="need sec" disabled>Listeyi yazdır</button>
+        <button id="btnLblCal" class="need sec sm" disabled>Boşluk kalibrasyonu</button>
+        <button id="btnLblFeed" class="need sec sm" disabled>1 etiket ilerlet</button>
+        <button id="btnLblTest" class="need sec sm" disabled>Hizalama testi</button>
+        <button id="btnCutDist" class="need sec sm" disabled>Kesici mesafesi testi</button>
+        <button id="btnLblAligned" class="sec sm">Etiket başı hizada (sıfırla)</button>
+      </div>
+      <p class="hint"><b>Fiş yazıcısında etiket:</b> Yazıcı etiketler arasındaki boşluğu algılayamaz, aralığı uygulama hesaplar (etiket boyu + boşluk). İlk kurulumda: 1) Fiş kağıdındayken <b>Hizalama testi</b> ile 40 mm kutunun hangi kenara çıktığına bak, etiket rulosunu o tarafa daya ve konumu ona göre seç. 2) <b>Kesici mesafesi testi</b> bas, kesilen/yırtılan kenardaki mm değerini yaz. 3) Etiket rulosunu tak, bir etiketin üst kenarı baskı kafasına gelecek şekilde <b>1 etiket ilerlet</b> / Kaydırma Y ile ayarla, sonra <b>Etiket başı hizada</b>'ya bas. Etiketler yavaş yavaş kayıyorsa "boşluk" değerini 0.1 mm adımlarla düzelt.</p>
+    </div>
+
+    <!-- TOOLS -->
+    <div class="pane" id="p-tools">
+      <div class="row">
+        <button id="btnTest" class="sec need" disabled>Test sayfası</button>
+        <button id="btnSelfTest" class="sec need" disabled>Yazıcı öz testi</button>
+        <button id="btnCpTable" class="sec need" disabled>Kod sayfası tablosu</button>
+        <button id="btnFeed" class="sec need" disabled>Kağıt ilerlet</button>
+        <button id="btnCutNow" class="sec need" disabled>Şimdi kes</button>
+        <button id="btnDrawer" class="sec need" disabled>Çekmece aç</button>
+      </div>
+      <label style="margin-top:10px"><span>Ham komut (hex, ör: <code>1B 40 0A</code>)</span>
+        <input id="hex" value="1B 40 1B 61 01 48 65 6C 6C 6F 0A 0A 0A"></label>
+      <div class="row" style="margin-top:8px"><button id="btnHex" class="sec need" disabled>Ham gönder</button></div>
+      <p class="hint">Kod sayfası tablosu Türkçe karakterler için doğru numarayı bulmana yardım eder (metin modunda kullanılır).</p>
+    </div>
+  </div>
+
+  <!-- PREVIEW -->
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <b style="font-size:14px">Önizleme</b><span class="hint" id="pvInfo"></span>
+    </div>
+    <div class="preview" style="margin-top:8px"><canvas id="cv" width="576" height="10"></canvas></div>
+  </div>
+
+  <div class="card"><div id="log"></div></div>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const log = m => { $('log').textContent = new Date().toLocaleTimeString('tr-TR') + '  ' + m + '\n' + $('log').textContent; };
+const setStatus = (m, cls='') => { $('status').textContent = m; $('status').className = cls; };
+const fail = e => { setStatus(e.message, 'err'); log('HATA: ' + e.message); };
+
+// ---------- Persisted settings ----------
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('tp_' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('tp_' + k, JSON.stringify(v)); } catch {} }
+};
+const PERSIST = ['paper','customW','copies','cut','feed','cp','beep','drawer','fsize','font','align','lh','margin','bold','invert','asImage',
+  'rTitle','rSub','rNo','rCur','rVat','rDisc','rItems','rFoot','rQr','rPay','rAutoNo','rDate','dither','thresh','contrast','imgScale',
+  'cType','cData','qrSize','qrEc','bcH','bcW','bcHri','lLang','lW','lH','lGap','lDpi','lRot','lOffX','lOffY','lDens','lSpeed','lPos','lCutDist','lCutMode','lCut','lEject','dTitle','dCodeLbl','dCode','dSubLbl','dSub','dQr','dFont','dPad','dShowQr','dInvCode','dFrame','dBoldSub','dBulk','dQty','text'];
+for (const id of PERSIST) {
+  const el = $(id), v = store.get(id, null);
+  if (v !== null) { if (el.type === 'checkbox') el.checked = v; else el.value = v; }
+  el.addEventListener('change', () => { store.set(id, el.type === 'checkbox' ? el.checked : el.value); preview(); });
+  el.addEventListener('input', () => { if (el.type !== 'checkbox') store.set(id, el.value); schedulePreview(); });
+}
+if (!store.get('mig_lang2', false)) { $('lLang').value = 'escpos'; store.set('lLang', 'escpos'); store.set('mig_lang2', true); }
+const paperW = () => { const v = $('paper').value; return v === 'custom' ? Math.max(96, Math.round((+$('customW').value || 576) / 8) * 8) : +v; };
+
+// ---------- Tabs ----------
+let tab = 'text';
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
+  tab = b.dataset.tab;
+  document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('.pane').forEach(p => p.classList.toggle('on', p.id === 'p-' + tab));
+  preview();
+});
+
+// ---------- Transport ----------
+let tx = null;
+async function connectUsb() {
+  if (!navigator.usb) throw new Error('Bu tarayıcı WebUSB desteklemiyor (Chrome/Edge kullanın).');
+  const dev = await navigator.usb.requestDevice({ filters: [] });
+  await dev.open();
+  if (dev.configuration === null) await dev.selectConfiguration(1);
+  let pick = null;
+  for (const itf of dev.configuration.interfaces) for (const alt of itf.alternates) {
+    const ep = alt.endpoints.find(e => e.direction === 'out' && e.type === 'bulk');
+    if (ep && (!pick || alt.interfaceClass === 7)) pick = { itf, alt, ep, epIn: alt.endpoints.find(e => e.direction === 'in' && e.type === 'bulk') };
+  }
+  if (!pick) throw new Error('Bulk OUT uç noktası bulunamadı.');
+  await dev.claimInterface(pick.itf.interfaceNumber);
+  if (pick.alt.alternateSetting) await dev.selectAlternateInterface(pick.itf.interfaceNumber, pick.alt.alternateSetting);
+  const hex = n => n.toString(16).padStart(4, '0');
+  const name = `${dev.manufacturerName || ''} ${dev.productName || ''}`.trim() || `USB ${hex(dev.vendorId)}:${hex(dev.productId)}`;
+  log(`USB: ${name} | VID:PID ${hex(dev.vendorId)}:${hex(dev.productId)} | arayüz ${pick.itf.interfaceNumber} sınıf ${pick.alt.interfaceClass}`);
+  return {
+    name,
+    async write(data) {
+      for (let i = 0; i < data.length; i += 16384) {
+        const r = await dev.transferOut(pick.ep.endpointNumber, data.subarray(i, i + 16384));
+        if (r.status !== 'ok') throw new Error('USB aktarım hatası: ' + r.status);
+      }
+    },
+    async read(ms = 800) {
+      if (!pick.epIn) return null;
+      const t = new Promise(r => setTimeout(() => r(null), ms));
+      const r = dev.transferIn(pick.epIn.endpointNumber, 64).then(x => x.data && x.data.byteLength ? new Uint8Array(x.data.buffer) : null).catch(() => null);
+      return Promise.race([r, t]);
+    },
+    async close() { try { await dev.releaseInterface(pick.itf.interfaceNumber); } catch {} try { await dev.close(); } catch {} }
+  };
+}
+async function connectSerial() {
+  if (!navigator.serial) throw new Error('Bu tarayıcı Web Serial desteklemiyor.');
+  const port = await navigator.serial.requestPort();
+  await port.open({ baudRate: 9600 });
+  const w = port.writable.getWriter();
+  log('Seri port açıldı (9600 baud)');
+  return { name: 'Seri port', write: d => w.write(d), async close() { w.releaseLock(); await port.close(); } };
+}
+function setConnected(on) {
+  document.querySelectorAll('.need').forEach(b => b.disabled = !on);
+  $('btnDisc').disabled = !on;
+  $('badge').textContent = on ? 'bağlı' : 'bağlı değil';
+  $('badge').className = 'badge' + (on ? ' ok' : '');
+}
+async function doConnect(fn) {
+  try { if (tx) await tx.close(); tx = await fn(); setStatus('Bağlı: ' + tx.name, 'ok'); setConnected(true); await probeLang(); }
+  catch (e) { fail(e); }
+}
+$('btnUsb').onclick = () => doConnect(connectUsb);
+$('btnSerial').onclick = () => doConnect(connectSerial);
+$('btnDisc').onclick = async () => { try { if (tx) await tx.close(); } catch {} tx = null; setStatus('Bağlı değil'); setConnected(false); };
+// Reconnect previously-permitted USB device automatically
+(async () => {
+  if (!navigator.usb) return;
+  navigator.usb.addEventListener('disconnect', () => { if (tx) { tx = null; setStatus('Yazıcı çıkarıldı', 'err'); setConnected(false); } });
+})();
+
+// ---------- Printer language detection & guard ----------
+let printerLang = 'unknown', tsplConfirmed = false;
+async function probeLang() {
+  printerLang = 'unknown'; tsplConfirmed = false;
+  if (!tx || !tx.read) { log('Yazıcı dili otomatik algılanamadı (okuma yok)'); return; }
+  try {
+    await tx.write(new Uint8Array([0x10, 0x04, 0x01])); // ESC/POS: DLE EOT 1 → 1 status byte, prints nothing
+    const r = await tx.read(800);
+    if (r && r.length && (r[0] & 0x93) === 0x12) {
+      printerLang = 'escpos';
+      if ($('lLang').value !== 'escpos') { $('lLang').value = 'escpos'; store.set('lLang', 'escpos'); log('Etiket dili ESC/POS yapıldı'); }
+    }
+    log(`Algılanan yazıcı dili: ${printerLang === 'escpos' ? 'ESC/POS (fiş yazıcı)' : 'bilinmiyor'}${r ? ' · yanıt ' + [...r].map(b => b.toString(16).padStart(2,'0')).join(' ') : ''}`);
+    $('badge').textContent = printerLang === 'escpos' ? 'bağlı · ESC/POS' : 'bağlı';
+  } catch (e) { log('Dil algılama hatası: ' + e.message); }
+}
+function isTspl(bytes) { const h = String.fromCharCode(...bytes.slice(0, 8)); return /^(SIZE |FORMFEED|GAPDETECT|CLS|PRINT )/.test(h); }
+function guardTspl() {
+  if (printerLang === 'escpos') throw new Error('Bu yazıcı ESC/POS (fiş yazıcı). TSPL komutu GÖNDERİLMEDİ — Etiket sekmesinde "Yazıcı dili"ni ESC/POS yap.');
+  if (!tsplConfirmed) {
+    if (!confirm('TSPL sadece etiket yazıcılarında çalışır. Fiş yazıcısına gönderilirse komutlar yazı olarak basılır ve kağıt israf olur.\n\nYazıcının etiket yazıcısı (TSPL) olduğundan eminsen Tamam\'a bas.')) throw new Error('İptal edildi, hiçbir şey gönderilmedi');
+    tsplConfirmed = true;
+  }
+}
+
+// ---------- ESC/POS ----------
+const ESC = 0x1b, GS = 0x1d;
+const CP857 = {'Ç':0x80,'ü':0x81,'é':0x82,'â':0x83,'ä':0x84,'à':0x85,'å':0x86,'ç':0x87,'ê':0x88,'ë':0x89,'è':0x8a,'ï':0x8b,'î':0x8c,'ı':0x8d,'Ä':0x8e,'Å':0x8f,'É':0x90,'æ':0x91,'Æ':0x92,'ô':0x93,'ö':0x94,'ò':0x95,'û':0x96,'ù':0x97,'İ':0x98,'Ö':0x99,'Ü':0x9a,'ø':0x9b,'£':0x9c,'Ø':0x9d,'Ş':0x9e,'ş':0x9f,'á':0xa0,'í':0xa1,'ó':0xa2,'ú':0xa3,'ñ':0xa4,'Ñ':0xa5,'Ğ':0xa6,'ğ':0xa7};
+const enc = s => { const o = []; for (const ch of s) { const c = ch.codePointAt(0); o.push(c < 0x80 ? c : (CP857[ch] ?? 0x3f)); } return o; };
+const asciiOnly = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ı/g,'i').replace(/İ/g,'I').replace(/[^\x20-\x7e]/g, '?');
+const U8 = a => a instanceof Uint8Array ? a : new Uint8Array(a);
+const concat = parts => { parts = parts.map(U8); const u = new Uint8Array(parts.reduce((a, p) => a + p.length, 0)); let o = 0; for (const p of parts) { u.set(p, o); o += p.length; } return u; };
+
+function raster(cv) {
+  const w = cv.width, h = cv.height, bw = Math.ceil(w / 8);
+  const d = cv.getContext('2d').getImageData(0, 0, w, h).data;
+  // send in bands of 256 rows (some printers choke on huge single images)
+  const parts = [];
+  for (let y0 = 0; y0 < h; y0 += 256) {
+    const bh = Math.min(256, h - y0), out = new Uint8Array(8 + bw * bh);
+    out.set([GS, 0x76, 0x30, 0x00, bw & 0xff, bw >> 8, bh & 0xff, bh >> 8]);
+    for (let y = 0; y < bh; y++) for (let x = 0; x < w; x++) {
+      const i = ((y0 + y) * w + x) * 4;
+      if (d[i] < 128) out[8 + y * bw + (x >> 3)] |= 0x80 >> (x & 7);
+    }
+    parts.push(out);
+  }
+  return concat(parts);
+}
+function qrCmd(data, size, ec) {
+  const bytes = [...new TextEncoder().encode(data)]; // UTF-8 (ASCII is unchanged)
+  const n = bytes.length + 3;
+  return [GS,0x28,0x6b,4,0,0x31,0x41,0x32,0x00,
+          GS,0x28,0x6b,3,0,0x31,0x43,size,
+          GS,0x28,0x6b,3,0,0x31,0x45,ec,
+          GS,0x28,0x6b,n & 0xff,n >> 8,0x31,0x50,0x30,...bytes,
+          GS,0x28,0x6b,3,0,0x31,0x51,0x30];
+}
+function barcodeCmd(type, data, h, w, hri) {
+  const base = [GS,0x68,h, GS,0x77,w, GS,0x48,hri, GS,0x66,0];
+  data = asciiOnly(data);
+  if (type === 'ean13') {
+    const d = data.replace(/\D/g, '');
+    if (d.length < 12 || d.length > 13) throw new Error('EAN-13 için 12 veya 13 rakam gerekli');
+    return [...base, GS,0x6b,67,12, ...enc(d.slice(0,12))];
+  }
+  if (type === 'c39') { const d = data.toUpperCase(); return [...base, GS,0x6b,69,d.length, ...enc(d)]; }
+  const d = '{B' + data; return [...base, GS,0x6b,73,d.length, ...enc(d)];
+}
+function tailCmds() {
+  const p = [];
+  p.push(new Array(+$('feed').value).fill(0x0a));
+  if ($('beep').checked) p.push([ESC,0x42,2,2]);
+  if ($('drawer').checked) p.push([ESC,0x70,0,25,250]);
+  const c = $('cut').value;
+  if (c === 'partial') p.push([GS,0x56,0x42,0x00]); else if (c === 'full') p.push([GS,0x56,0x41,0x00]);
+  return p;
+}
+async function send(bytes) {
+  if (!tx) throw new Error('Önce bağlanın');
+  bytes = U8(bytes);
+  if (isTspl(bytes)) guardTspl();
+  await tx.write(bytes); log(`${bytes.length} bayt gönderildi`);
+}
+async function job(body) { // body: array of parts (without init/tail); handles copies
+  const one = concat([[ESC,0x40], ...body, ...tailCmds()]);
+  const n = Math.max(1, +$('copies').value || 1);
+  for (let i = 0; i < n; i++) await send(one);
+  setStatus(`Yazdırıldı${n > 1 ? ` (${n} kopya)` : ''}`, 'ok');
+}
+
+// ---------- Canvas text layout ----------
+function newCanvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = Math.max(1, Math.ceil(h)); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0,0,c.width,c.height); x.fillStyle = '#000'; x.textBaseline = 'top'; return c; }
+function wrap(ctx, text, maxW) {
+  const out = [];
+  for (const raw of text.split('\n')) {
+    if (ctx.measureText(raw).width <= maxW) { out.push(raw); continue; }
+    let cur = '';
+    for (const word of raw.split(/(\s+)/)) {
+      if (ctx.measureText(cur + word).width <= maxW) { cur += word; continue; }
+      if (cur.trim()) out.push(cur.trimEnd());
+      cur = word.trimStart();
+      while (ctx.measureText(cur).width > maxW) { // hard-break long words
+        let k = cur.length; while (k > 1 && ctx.measureText(cur.slice(0, k)).width > maxW) k--;
+        out.push(cur.slice(0, k)); cur = cur.slice(k);
+      }
+    }
+    out.push(cur);
+  }
+  return out;
+}
+// Blocks: {text, size, bold, align, font} | {rule:true} | {gap:n} | {cols:[[l,r]...], size, bold}
+function renderBlocks(blocks, W, invert = false) {
+  const meas = newCanvas(W, 1).getContext('2d');
+  const items = []; let y = 0;
+  for (const b of blocks) {
+    if (b.gap) { y += b.gap; continue; }
+    if (b.rule) { items.push({ t: 'rule', y: y + 6, dash: b.dash }); y += 14; continue; }
+    const size = b.size || 24, lh = Math.round(size * (b.lh || 1.25));
+    const font = `${b.bold ? 'bold ' : ''}${size}px ${b.font || $('font').value}`;
+    meas.font = font;
+    const m = b.margin || 0;
+    if (b.cols) {
+      for (const [l, r] of b.cols) { items.push({ t: 'cols', l, r, y, font, m }); y += lh; }
+      continue;
+    }
+    for (const line of wrap(meas, b.text, W - 2 * m)) { items.push({ t: 'text', line, y, font, align: b.align || 'left', m }); y += lh; }
+  }
+  const cv = newCanvas(W, y + 4), ctx = cv.getContext('2d');
+  for (const it of items) {
+    if (it.t === 'rule') {
+      ctx.fillRect(0, it.y, W, 2);
+      if (it.dash) { ctx.fillStyle = '#fff'; for (let x = 6; x < W; x += 12) ctx.fillRect(x, it.y, 6, 2); ctx.fillStyle = '#000'; }
+      continue;
+    }
+    ctx.font = it.font;
+    if (it.t === 'cols') {
+      ctx.textAlign = 'left'; ctx.fillText(it.l, it.m, it.y + 2);
+      ctx.textAlign = 'right'; ctx.fillText(it.r, W - it.m, it.y + 2);
+      continue;
+    }
+    ctx.textAlign = it.align;
+    const x = it.align === 'center' ? W / 2 : it.align === 'right' ? W - it.m : it.m;
+    ctx.fillText(it.line, x, it.y + 2);
+  }
+  if (invert) invertCanvas(cv);
+  return cv;
+}
+function invertCanvas(cv) { const x = cv.getContext('2d'), id = x.getImageData(0,0,cv.width,cv.height), d = id.data; for (let i = 0; i < d.length; i += 4) { d[i] = d[i+1] = d[i+2] = 255 - d[i]; } x.putImageData(id, 0, 0); }
+function binarize(cv, t = 128) { const x = cv.getContext('2d'), id = x.getImageData(0,0,cv.width,cv.height), d = id.data; for (let i = 0; i < d.length; i += 4) { const v = (0.299*d[i]+0.587*d[i+1]+0.114*d[i+2]) < t ? 0 : 255; d[i]=d[i+1]=d[i+2]=v; d[i+3]=255; } x.putImageData(id,0,0); return cv; }
+
+// ---------- TEXT tab ----------
+function textBlocks() {
+  const size = +$('fsize').value, bold = $('bold').checked, align = $('align').value, lh = +$('lh').value, margin = +$('margin').value;
+  const blocks = [];
+  for (const line of $('text').value.split('\n')) {
+    if (/^--+\s*$/.test(line)) blocks.push({ rule: true, dash: true });
+    else if (line.startsWith('## ')) blocks.push({ text: line.slice(3), size: Math.round(size * 1.6), bold: true, align: 'center', lh, margin });
+    else blocks.push({ text: line, size, bold, align, lh, margin });
+  }
+  return blocks;
+}
+$('btnPrintText').onclick = async () => {
+  try {
+    if ($('asImage').checked) {
+      await job([raster(binarize(renderBlocks(textBlocks(), paperW(), $('invert').checked)))]);
+    } else {
+      const a = { left: 0, center: 1, right: 2 }[$('align').value];
+      await job([[ESC,0x74, +$('cp').value & 0xff, ESC,0x45, $('bold').checked ? 1 : 0, ESC,0x61, a, GS,0x42, $('invert').checked ? 1 : 0], enc($('text').value + '\n'), [GS,0x42,0, ESC,0x45,0, ESC,0x61,0]]);
+    }
+  } catch (e) { fail(e); }
+};
+// Templates
+function loadTpls() { const t = store.get('tpls', {}); $('tplList').innerHTML = '<option value="">— şablon —</option>' + Object.keys(t).map(k => `<option>${k.replace(/</g,'&lt;')}</option>`).join(''); return t; }
+loadTpls();
+$('tplList').onchange = () => { const t = store.get('tpls', {}); const k = $('tplList').value; if (k && t[k] != null) { $('text').value = t[k]; store.set('text', t[k]); preview(); } };
+$('btnTplSave').onclick = () => { const k = prompt('Şablon adı:'); if (!k) return; const t = store.get('tpls', {}); t[k] = $('text').value; store.set('tpls', t); loadTpls(); $('tplList').value = k; };
+$('btnTplDel').onclick = () => { const k = $('tplList').value; if (!k) return; const t = store.get('tpls', {}); delete t[k]; store.set('tpls', t); loadTpls(); };
+
+// ---------- RECEIPT tab ----------
+const money = n => n.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+function receiptBlocks() {
+  const W = paperW(), big = W >= 512, base = big ? 26 : 22, cur = $('rCur').value;
+  const mono = 'Menlo, Consolas, "DejaVu Sans Mono", monospace';
+  const blocks = [
+    { text: $('rTitle').value, size: big ? 46 : 36, bold: true, align: 'center', font: '"Arial Black", Impact, sans-serif' },
+    { text: $('rSub').value, size: base - 2, align: 'center' },
+    { gap: 6 }, { rule: true }
+  ];
+  const meta = [['Fiş No', $('rNo').value]];
+  if ($('rDate').checked) meta.push(['Tarih', new Date().toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' })]);
+  blocks.push({ cols: meta, size: base - 2, font: mono }, { rule: true, dash: true });
+  let sum = 0; const rows = [];
+  for (const line of $('rItems').value.split('\n')) {
+    if (!line.trim()) continue;
+    const [name, q, p] = line.split(';').map(s => (s || '').trim());
+    const qty = parseFloat((q || '1').replace(',', '.')) || 1, price = parseFloat((p || '0').replace(',', '.')) || 0, tot = qty * price;
+    sum += tot;
+    rows.push({ text: name, size: base, bold: true });
+    rows.push({ cols: [[`  ${qty} x ${money(price)}`, money(tot)]], size: base - 2, font: mono });
+  }
+  blocks.push(...rows, { rule: true, dash: true });
+  const disc = sum * (+$('rDisc').value || 0) / 100, total = sum - disc, vatR = +$('rVat').value || 0, vat = total - total / (1 + vatR / 100);
+  const sumRows = [['Ara toplam', money(sum)]];
+  if (disc > 0) sumRows.push([`İndirim %${$('rDisc').value}`, '-' + money(disc)]);
+  if (vatR > 0) sumRows.push([`KDV %${vatR} (dahil)`, money(vat)]);
+  blocks.push({ cols: sumRows, size: base - 2, font: mono });
+  blocks.push({ gap: 4 }, { cols: [['TOPLAM', `${money(total)} ${cur}`]], size: big ? 38 : 30, bold: true });
+  blocks.push({ cols: [['Ödeme', $('rPay').value]], size: base - 2 }, { rule: true }, { gap: 6 });
+  if ($('rFoot').value) blocks.push({ text: $('rFoot').value, size: base, align: 'center' });
+  return blocks.map(b => ({ margin: 8, ...b }));
+}
+$('btnPrintReceipt').onclick = async () => {
+  try {
+    const parts = [raster(binarize(renderBlocks(receiptBlocks(), paperW())))];
+    const q = $('rQr').value.trim();
+    if (q) parts.push([0x0a, ESC,0x61,1], qrCmd(q, paperW() >= 512 ? 7 : 5, 49), [0x0a, ESC,0x61,0]);
+    await job(parts);
+    if ($('rAutoNo').checked) {
+      const n = $('rNo').value, m = n.match(/(\d+)$/);
+      if (m) { const nx = n.slice(0, -m[1].length) + String(+m[1] + 1).padStart(m[1].length, '0'); $('rNo').value = nx; store.set('rNo', nx); preview(); }
+    }
+  } catch (e) { fail(e); }
+};
+
+// ---------- IMAGE tab ----------
+let srcImg = null;
+async function setImage(blob, name) { const img = new Image(); img.src = URL.createObjectURL(blob); await img.decode(); srcImg = img; $('imgName').textContent = `${name} · ${img.width}×${img.height}`; preview(); }
+$('btnPickImg').onclick = () => $('file').click();
+$('file').onchange = e => { const f = e.target.files[0]; if (f) setImage(f, f.name); e.target.value = ''; };
+document.addEventListener('paste', e => { const it = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith('image/')); if (it) { setImage(it.getAsFile(), 'Panodan'); document.querySelector('[data-tab=image]').click(); } });
+function imageCanvas() {
+  if (!srcImg) return null;
+  const W = paperW(), rot = $('imgRot').checked;
+  const iw = rot ? srcImg.height : srcImg.width, ih = rot ? srcImg.width : srcImg.height;
+  const tw = Math.round(W * (+$('imgScale').value) / 100), th = Math.round(ih * tw / iw);
+  const cv = newCanvas(W, th), ctx = cv.getContext('2d');
+  ctx.save(); ctx.translate((W - tw) / 2, 0);
+  if (rot) { ctx.translate(tw, 0); ctx.rotate(Math.PI / 2); ctx.drawImage(srcImg, 0, 0, th, tw); } else ctx.drawImage(srcImg, 0, 0, tw, th);
+  ctx.restore();
+  const id = ctx.getImageData(0, 0, W, th), d = id.data, g = new Float32Array(W * th);
+  const c = (+$('contrast').value) / 100, t = +$('thresh').value, inv = $('imgInv').checked;
+  for (let i = 0; i < W * th; i++) { let v = 0.299*d[i*4]+0.587*d[i*4+1]+0.114*d[i*4+2]; if (d[i*4+3] < 128) v = 255; if (inv) v = 255 - v; g[i] = (v - 128) * c + 128 + (128 - t); }
+  const mode = $('dither').value;
+  for (let y = 0; y < th; y++) for (let x = 0; x < W; x++) {
+    const i = y * W + x, o = g[i], n = o < 128 ? 0 : 255, e = o - n; g[i] = n;
+    if (mode === 'fs') { if (x+1<W) g[i+1]+=e*7/16; if (y+1<th) { if (x>0) g[i+W-1]+=e*3/16; g[i+W]+=e*5/16; if (x+1<W) g[i+W+1]+=e/16; } }
+    else if (mode === 'atk') { const f = e/8; if (x+1<W) g[i+1]+=f; if (x+2<W) g[i+2]+=f; if (y+1<th) { if (x>0) g[i+W-1]+=f; g[i+W]+=f; if (x+1<W) g[i+W+1]+=f; } if (y+2<th) g[i+2*W]+=f; }
+  }
+  for (let i = 0; i < W * th; i++) { d[i*4] = d[i*4+1] = d[i*4+2] = g[i]; d[i*4+3] = 255; }
+  ctx.putImageData(id, 0, 0);
+  return cv;
+}
+['imgRot','imgInv'].forEach(id => $(id).addEventListener('change', preview));
+$('btnPrintImg').onclick = async () => { try { const cv = imageCanvas(); if (!cv) throw new Error('Önce resim seç'); await job([raster(cv)]); } catch (e) { fail(e); } };
+
+// ---------- CODE tab ----------
+function codeParts() {
+  const p = [[ESC,0x61,1]];
+  if ($('cCaption').value) p.push(raster(binarize(renderBlocks([{ text: $('cCaption').value, size: 28, bold: true, align: 'center' }], paperW()))));
+  const t = $('cType').value;
+  p.push(t === 'qr' ? qrCmd($('cData').value, +$('qrSize').value, +$('qrEc').value) : barcodeCmd(t, $('cData').value, +$('bcH').value, +$('bcW').value, +$('bcHri').value));
+  p.push([0x0a, ESC,0x61,0]);
+  return p;
+}
+$('btnPrintCode').onclick = async () => { try { await job(codeParts()); } catch (e) { fail(e); } };
+
+// ---------- LABEL designer ----------
+const lv = id => +$(id).value || 0;
+function labelDims() { const d = lv('lDpi') || 8; return { d, W: Math.round(lv('lW') * d / 8) * 8, H: Math.round(lv('lH') * d) }; }
+function fitFont(ctx, text, maxW, maxH, weight, family) {
+  let s = Math.floor(maxH);
+  for (; s > 6; s--) { ctx.font = `${weight} ${s}px ${family}`; if (ctx.measureText(text).width <= maxW) break; }
+  ctx.font = `${weight} ${s}px ${family}`; return s;
+}
+function drawText(ctx, text, x, y, maxW, maxH, { bold = true, align = 'center', family } = {}) {
+  if (!text) return;
+  // Cap-height ≈ 0.72em, so scale font so capitals fill maxH
+  const s = fitFont(ctx, text, maxW, maxH / 0.74, bold ? 'bold' : 'normal', family);
+  ctx.textAlign = align; ctx.textBaseline = 'alphabetic';
+  const cap = s * 0.72, by = y + (maxH + cap) / 2;
+  ctx.fillText(text, align === 'center' ? x + maxW / 2 : align === 'right' ? x + maxW : x, by);
+}
+function qrMatrix(text) {
+  if (typeof qrcode === 'undefined') return null;
+  qrcode.stringToBytes = qrcode.stringToBytesFuncs['UTF-8'];
+  const q = qrcode(0, 'M'); q.addData(text); q.make(); return q;
+}
+function drawQr(ctx, text, x, y, size) {
+  const q = qrMatrix(text);
+  if (!q) { ctx.strokeRect(x, y, size, size); ctx.font = '10px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('QR (internet)', x + size/2, y + size/2); return; }
+  const n = q.getModuleCount(), m = Math.max(1, Math.floor(size / n)), real = m * n, ox = x + Math.floor((size - real) / 2), oy = y + Math.floor((size - real) / 2);
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) ctx.fillRect(ox + c * m, oy + r * m, m, m);
+}
+function rrect(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+function designCanvas(rec = {}) {
+  const { d, W, H } = labelDims();
+  const title = rec.title ?? $('dTitle').value, code = rec.code ?? $('dCode').value, sub = rec.sub ?? $('dSub').value;
+  const fam = $('dFont').value, pad = Math.round(lv('dPad') * d);
+  const cv = newCanvas(W, H), x = cv.getContext('2d');
+  x.imageSmoothingEnabled = false;
+  const iw = W - 2 * pad, ih = H - 2 * pad, X = pad, Y = pad;
+  if ($('dFrame').checked) { x.lineWidth = Math.max(2, Math.round(d / 4)); rrect(x, X - pad/2, Y - pad/2, iw + pad, ih + pad, d * 1.5); x.stroke(); }
+  // Row 1: title
+  const tH = ih * 0.15; drawText(x, title, X, Y, iw, tH, { family: fam });
+  const top = Y + ih * 0.24, rest = Y + ih - top;
+  const showQr = $('dShowQr').checked;
+  const leftW = showQr ? iw * 0.44 : iw * 0.44;
+  const gap = iw * 0.03, rX = X + leftW + gap, rW = iw - leftW - gap;
+  // Left: code label + QR
+  const lblH = rest * 0.26;
+  drawText(x, $('dCodeLbl').value, X, top, leftW, lblH, { family: fam, align: showQr ? 'left' : 'left' });
+  if (showQr) {
+    const qTop = top + lblH + rest * 0.08, qs = Math.min(Y + ih - qTop, leftW);
+    const qText = ($('dQr').value || '{kod}').replace(/\{kod\}/g, code).replace(/\{beden\}/g, sub).replace(/\{baslik\}/g, title);
+    drawQr(x, qText, X + Math.round((leftW * 0.6 - qs) / 2 > 0 ? (leftW * 0.6 - qs) / 2 : 0), Math.round(qTop), Math.floor(qs));
+  }
+  // Right: code box
+  const boxH = rest * 0.46, boxY = top - rest * 0.08;
+  if ($('dInvCode').checked) { x.fillRect(Math.round(rX), Math.round(boxY), Math.round(rW), Math.round(boxH)); x.fillStyle = '#fff'; }
+  drawText(x, code, rX + rW * 0.06, boxY + boxH * 0.16, rW * 0.88, boxH * 0.68, { bold: false, family: fam });
+  x.fillStyle = '#000';
+  // Right: sub label + sub value
+  const sY = boxY + boxH + rest * 0.07;
+  drawText(x, $('dSubLbl').value, rX, sY, rW, rest * 0.17, { family: fam });
+  drawText(x, sub, rX, sY + rest * 0.22, rW, Y + ih - (sY + rest * 0.22), { bold: $('dBoldSub').checked, family: fam });
+  return binarize(cv, 140);
+}
+function rotateCanvas(cv, deg) {
+  if (!deg) return cv;
+  const sw = deg === 90, out = newCanvas(sw ? cv.height : cv.width, sw ? cv.width : cv.height), x = out.getContext('2d');
+  x.translate(out.width / 2, out.height / 2); x.rotate(deg * Math.PI / 180); x.drawImage(cv, -cv.width / 2, -cv.height / 2);
+  return binarize(out);
+}
+function labelPrintCanvas(rec) { return rotateCanvas(designCanvas(rec), +$('lRot').value === 90 ? 90 : 0); }
+function bitsOf(cv, blackBit) { // row-major 1bpp; blackBit=1 → set bit for black
+  const w = cv.width, h = cv.height, bw = Math.ceil(w / 8), d = cv.getContext('2d').getImageData(0, 0, w, h).data;
+  const out = new Uint8Array(bw * h).fill(blackBit ? 0 : 0xff);
+  for (let y = 0; y < h; y++) for (let xx = 0; xx < w; xx++) if (d[(y * w + xx) * 4] < 128) { const i = y * bw + (xx >> 3), b = 0x80 >> (xx & 7); if (blackBit) out[i] |= b; else out[i] &= ~b; }
+  return { bw, h, data: out };
+}
+const asc = s => new TextEncoder().encode(s);
+function tsplJob(cv, qty) {
+  const d = lv('lDpi') || 8, rot = +$('lRot').value, w = rot === 90 ? lv('lH') : lv('lW'), h = rot === 90 ? lv('lW') : lv('lH');
+  const ox = Math.max(0, Math.round(lv('lOffX') * d)), oy = Math.round(lv('lOffY') * d);
+  const { bw, h: bh, data } = bitsOf(cv, false); // TSPL: 0 = black
+  return concat([asc(`SIZE ${w} mm,${h} mm\r\nGAP ${lv('lGap')} mm,0 mm\r\nDIRECTION ${rot === 180 ? 0 : 1},0\r\nREFERENCE 0,0\r\nSHIFT ${oy}\r\nDENSITY ${lv('lDens')}\r\nSPEED ${lv('lSpeed')}\r\nSET TEAR ON\r\n${tsplCutCmd()}CLS\r\nBITMAP ${ox},0,${bw},${bh},0,`), data, asc(`\r\nPRINT 1,${qty}\r\n`)]);
+}
+// ---- ESC/POS label stream (receipt printer + label roll) ----
+// Head position is tracked in "rows" from the start of the first label of a job.
+let lblState = { skip: 0 }; // rows to feed at next job start to reach a label start
+function feedRows(n) { const o = []; n = Math.round(n); while (n > 0) { const k = Math.min(255, n); o.push(ESC, 0x4a, k); n -= k; } return o; }
+function labelX(cvW) {
+  const d = lv('lDpi') || 8, head = paperW(), pos = $('lPos').value;
+  let x = pos === 'center' ? (head - cvW) / 2 : pos === 'right' ? head - cvW : 0;
+  return Math.max(0, Math.round(x + lv('lOffX') * d));
+}
+function sliceCanvas(cv, y0, y1) { const c = newCanvas(cv.width, y1 - y0); c.getContext('2d').drawImage(cv, 0, -y0); return c; }
+function escposLabelJob(cvs) {
+  // Sequential only: print → feed → cut. No cut command is ever sent in the middle of an image.
+  const d = lv('lDpi') || 8;
+  const prep = cvs.map(cv => { let img = +$('lRot').value === 180 ? rotateCanvas(cv, 180) : cv; const ox = labelX(img.width);
+    if (ox) { const c = newCanvas(img.width + ox, img.height); c.getContext('2d').drawImage(img, ox, 0); img = c; } return img; });
+  const h = prep[0].height, gap = Math.round(lv('lGap') * d), pitch = h + gap, half = Math.round(gap / 2);
+  const D = Math.round(lv('lCutDist') * d), cutOn = $('lCut').checked, each = $('lCutMode').value === 'each', eject = $('lEject').checked;
+  const out = [[ESC, 0x40, ESC, 0x32], feedRows(lblState.skip + Math.max(0, Math.round(lv('lOffY') * d)))];
+  let pos = 0, slot = 0, wasted = 0;
+  const feedTo = r => { if (r > pos) { out.push(feedRows(r - pos)); pos = r; } };
+  prep.forEach((img, i) => {
+    const last = i === prep.length - 1;
+    feedTo(slot * pitch); out.push(raster(img)); pos = slot * pitch + h;
+    const cutHere = cutOn && (each || last);
+    if (cutHere) {
+      // GS V 66 n: the PRINTER feeds the last printed line to its own cutter (+ n units) and cuts.
+      // Feed and cut happen inside one command, so they cannot get out of order.
+      out.push([GS, 0x56, 0x42, Math.min(255, half)]);
+      pos = slot * pitch + h + half + D;        // where the head ends up (D only used to find the next label)
+      const next = Math.ceil(pos / pitch);      // first label start not yet passed
+      if (!last) wasted += next - slot - 1;
+      slot = next;
+    } else if (last && eject) {
+      feedTo(slot * pitch + h + half + D);      // bring last label out to the tear bar
+      slot = Math.ceil(pos / pitch);
+    } else { slot++; }
+  });
+  if (!(cutOn || eject)) feedTo(slot * pitch);
+  lblState.skip = (slot * pitch - pos + pitch) % pitch;
+  lblState.lastWasted = wasted;
+  return concat(out);
+}
+function tsplCutCmd() { return !$('lCut').checked ? 'SET CUTTER OFF\r\n' : $('lCutMode').value === 'each' ? 'SET CUTTER 1\r\n' : 'SET CUTTER BATCH\r\n'; }
+async function printLabels(recs) { // recs: [{rec, qty}]
+  if ($('lLang').value === 'tspl') { for (const { rec, qty } of recs) await send(tsplJob(labelPrintCanvas(rec), qty)); return; }
+  const cvs = []; for (const { rec, qty } of recs) { const cv = labelPrintCanvas(rec); for (let i = 0; i < qty; i++) cvs.push(cv); }
+  const saved = lblState.skip;
+  try { await send(escposLabelJob(cvs)); } catch (e) { lblState.skip = saved; throw e; }
+  if (lblState.lastWasted) log(`Uyarı: her etikette kesim yüzünden ${lblState.lastWasted} etiket boş geçildi (kesici kafadan ${lv('lCutDist')} mm uzakta). İsraf istemiyorsan Kesim modu: İş sonunda.`);
+}
+async function printLabelRec(rec, qty) { await printLabels([{ rec, qty }]); }
+function cutDistCanvas() { // ruler: read the number at the cut/tear edge = head→cutter distance
+  const d = lv('lDpi') || 8, W = Math.min(paperW(), 320), Hmm = 30, cv = newCanvas(W, Hmm * d), x = cv.getContext('2d');
+  x.font = `bold ${Math.round(d * 1.6)}px Arial`; x.textBaseline = 'middle';
+  for (let mm = 0; mm <= Hmm; mm++) { const y = cv.height - mm * d - 1; const len = mm % 5 === 0 ? W * 0.5 : W * 0.25; x.fillRect(0, y, len, mm % 5 === 0 ? 2 : 1); if (mm % 5 === 0 && mm) x.fillText(mm + ' mm', len + 6, y); }
+  return binarize(cv);
+}
+function bulkRecs() {
+  const recs = [];
+  for (const line of $('dBulk').value.split('\n')) {
+    if (!line.trim()) continue;
+    const [code, sub, title, qty] = line.split(';').map(s => (s ?? '').trim());
+    recs.push({ code: code || $('dCode').value, sub: sub || $('dSub').value, title: title || $('dTitle').value, qty: Math.max(1, parseInt(qty) || 1) });
+  }
+  return recs;
+}
+$('btnPrintLabel').onclick = async () => { try { if (lv('dQty') > 10 && !confirm(`${lv('dQty')} etiket basılacak. Emin misin?`)) return; await printLabelRec({}, Math.max(1, lv('dQty'))); setStatus(`${Math.max(1, lv('dQty'))} etiket gönderildi`, 'ok'); } catch (e) { fail(e); } };
+$('btnPrintBulk').onclick = async () => {
+  try { const r = bulkRecs(); if (!r.length) throw new Error('Liste boş');
+    const total = r.reduce((a, x) => a + x.qty, 0);
+    if (total > 10 && !confirm(`${r.length} ürün, toplam ${total} etiket basılacak. Önce tek etiketle denediysen Tamam.`)) return;
+    await printLabels(r.map(x => ({ rec: x, qty: x.qty }))); setStatus(`${r.length} ürün, toplam ${total} etiket gönderildi`, 'ok'); } catch (e) { fail(e); }
+};
+$('btnLblCal').onclick = () => send($('lLang').value === 'tspl' ? asc(`SIZE ${lv('lW')} mm,${lv('lH')} mm\r\nGAP ${lv('lGap')} mm,0 mm\r\nGAPDETECT\r\n`) : feedRows(Math.round((lv('lH') + lv('lGap')) * (lv('lDpi') || 8)))).then(() => setStatus($('lLang').value === 'tspl' ? 'Kalibrasyon gönderildi' : 'Fiş yazıcısı boşluk algılayamaz; 1 etiket boyu ilerletildi', 'ok')).catch(fail);
+$('btnLblFeed').onclick = () => send($('lLang').value === 'tspl' ? asc('FORMFEED\r\n') : feedRows(lblState.skip + Math.round(lv('lGap') * (lv('lDpi') || 8)) + labelPrintCanvas({}).height)).then(() => { lblState.skip = 0; }).catch(fail);
+$('btnCutFix').onclick = () => {
+  const x = parseFloat($('lCutAt').value); if (isNaN(x)) return setStatus('Önce kesiğin etiket üstünden kaç mm aşağıda olduğunu yaz', 'err');
+  const target = lv('lH') + lv('lGap') / 2; // gap centre, measured from label top
+  let dNew = lv('lCutDist') + (target - x);
+  const pitch = lv('lH') + lv('lGap'); while (dNew < 0) dNew += pitch;
+  dNew = Math.round(dNew * 2) / 2; $('lCutDist').value = dNew; store.set('lCutDist', String(dNew)); $('lCutAt').value = '';
+  setStatus(`Kesici mesafesi ${dNew} mm yapıldı. Bir etiketle tekrar dene.`, 'ok'); log(`Kesim düzeltme: kesik ${x} mm → mesafe ${dNew} mm`);
+};
+$('btnLblAligned').onclick = () => { lblState.skip = 0; setStatus('Konum sıfırlandı: bir sonraki baskı şu anki noktadan başlar', 'ok'); };
+$('btnCutDist').onclick = async () => { try { await send(concat([[ESC, 0x40], raster(cutDistCanvas()), [GS, 0x56, 0x01]])); setStatus('Kesilen/yırtılan kenarda okunan mm değerini "Kesici mesafesi"ne yaz', 'ok'); } catch (e) { fail(e); } };
+function alignCanvas() {
+  const { d, W, H } = labelDims(), cv = newCanvas(W, H), x = cv.getContext('2d');
+  x.lineWidth = 2; x.strokeRect(1, 1, W - 2, H - 2); x.beginPath(); x.moveTo(0, 0); x.lineTo(W, H); x.moveTo(W, 0); x.lineTo(0, H); x.stroke();
+  x.fillStyle = '#fff'; x.fillRect(W / 2 - 70, H / 2 - 16, 140, 32); x.fillStyle = '#000';
+  x.font = `bold ${Math.round(d * 2.2)}px Arial`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(`${lv('lW')}×${lv('lH')} mm`, W / 2, H / 2);
+  return binarize(cv);
+}
+$('btnLblTest').onclick = async () => { try { const cv = rotateCanvas(alignCanvas(), +$('lRot').value === 90 ? 90 : 0); await send($('lLang').value === 'tspl' ? tsplJob(cv, 1) : escposLabelJob([cv])); setStatus('Hizalama testi: çerçeve etiketin kenarlarına oturmalı', 'ok'); } catch (e) { fail(e); } };
+
+// ---------- TOOLS ----------
+function rulerCanvas(W) {
+  const cv = newCanvas(W, 150), x = cv.getContext('2d');
+  x.fillRect(0, 0, 3, 150); x.fillRect(W - 3, 0, 3, 150); x.fillRect(0, 0, W, 2); x.fillRect(0, 148, W, 2);
+  for (let i = 0, mm = 0; i < W; i += 8, mm++) { const h = mm % 10 === 0 ? 30 : mm % 5 === 0 ? 20 : 10; x.fillRect(i, 2, 2, h); if (mm % 10 === 0 && mm) { x.font = '16px sans-serif'; x.fillText(mm, i + 3, 34); } }
+  x.font = 'bold 26px sans-serif'; x.textAlign = 'center';
+  x.fillText(`${W} nokta ≈ ${(W / 8).toFixed(0)} mm`, W / 2, 70);
+  x.font = '18px sans-serif'; x.fillText('İki kenar çizgisi görünüyorsa doğru', W / 2, 108);
+  return cv;
+}
+$('btnRuler').onclick = async () => {
+  try {
+    const sizes = [...new Set([paperW(), 384, 512, 576, 640])].sort((a, b) => a - b);
+    const parts = []; for (const w of sizes) parts.push(raster(rulerCanvas(w)), [0x0a, 0x0a]);
+    await send(concat([[ESC,0x40], ...parts, ...tailCmds()])); setStatus('Genişlik testi basıldı: 384 / 512 / 576 / 640', 'ok');
+  } catch (e) { fail(e); }
+};
+$('btnTest').onclick = async () => {
+  try {
+    await job([[ESC,0x61,1, GS,0x21,0x11], enc('TEST\n'), [GS,0x21,0x00], enc('ESC/POS yazdırma\n'), [ESC,0x61,0],
+      enc(asciiOnly(new Date().toLocaleString('tr-TR')) + '\n'), enc('ASCII: 0123456789 ABC abc\n'),
+      [ESC,0x45,1], enc('Kalin '), [ESC,0x45,0, ESC,0x2d,1], enc('Altcizgili'), [ESC,0x2d,0, 0x0a, GS,0x42,1], enc(' Ters '), [GS,0x42,0, 0x0a],
+      raster(binarize(renderBlocks([{ text: 'Görüntü modu: ÇĞİÖŞÜ çğıöşü', size: 26, align: 'center' }], paperW()))),
+      [ESC,0x61,1], qrCmd('Xprinter test', 6, 49), [0x0a], barcodeCmd('c128', '1234567890', 60, 2, 2), [0x0a, ESC,0x61,0]]);
+  } catch (e) { fail(e); }
+};
+$('btnSelfTest').onclick = () => send([GS,0x28,0x41,2,0,0,2]).catch(fail);
+$('btnCpTable').onclick = async () => {
+  try {
+    const parts = [];
+    for (const n of [0, 12, 13, 17, 18, 33, 36, 61]) parts.push([ESC,0x74,n], enc(`CP ${n}: `), [0x80,0x81,0x8d,0x94,0x98,0x99,0x9a,0x9e,0x9f,0xa6,0xa7, 0x0a]);
+    parts.push([ESC,0x74,0], enc('Beklenen (CP857): C u i o I O U S s G g\n'));
+    await job(parts);
+  } catch (e) { fail(e); }
+};
+$('btnFeed').onclick = () => send([ESC,0x64,5]).catch(fail);
+$('btnCutNow').onclick = () => send([GS,0x56,0x42,0x00]).catch(fail);
+$('btnDrawer').onclick = () => send([ESC,0x70,0,25,250]).catch(fail);
+$('btnHex').onclick = () => { try { const b = $('hex').value.trim().split(/[\s,]+/).filter(Boolean).map(h => { const v = parseInt(h, 16); if (isNaN(v) || v > 255) throw new Error('Geçersiz hex: ' + h); return v; }); send(b).catch(fail); } catch (e) { fail(e); } };
+
+// ---------- Preview ----------
+function placeholder(text, h = 120) { const W = paperW(), cv = newCanvas(W, h), x = cv.getContext('2d'); x.strokeStyle = '#999'; x.setLineDash([6, 4]); x.strokeRect(W/2 - h/2 + 4, 4, h - 8, h - 8); x.font = '16px sans-serif'; x.textAlign = 'center'; x.fillStyle = '#666'; x.fillText(text, W/2, h/2 - 8); return cv; }
+function stack(cvs) { const W = paperW(), h = cvs.reduce((a, c) => a + c.height, 0), out = newCanvas(W, h), x = out.getContext('2d'); let y = 0; for (const c of cvs) { x.drawImage(c, 0, y); y += c.height; } return out; }
+function preview() {
+  let cv;
+  try {
+    if (tab === 'text') cv = binarize(renderBlocks(textBlocks(), paperW(), $('invert').checked));
+    else if (tab === 'receipt') cv = stack([binarize(renderBlocks(receiptBlocks(), paperW())), ...($('rQr').value.trim() ? [placeholder('QR')] : [])]);
+    else if (tab === 'image') cv = imageCanvas() || placeholder('Resim yok');
+    else if (tab === 'code') cv = stack([...($('cCaption').value ? [binarize(renderBlocks([{ text: $('cCaption').value, size: 28, bold: true, align: 'center' }], paperW()))] : []), placeholder($('cType').selectedOptions[0].text + ': ' + $('cData').value.slice(0, 24), $('cType').value === 'qr' ? 160 : 100)]);
+    else if (tab === 'label') { cv = labelPrintCanvas({}); }
+    else cv = rulerCanvas(paperW());
+  } catch (e) { cv = placeholder('Hata: ' + e.message); }
+  const t = $('cv'); t.width = cv.width; t.height = cv.height; t.getContext('2d').drawImage(cv, 0, 0);
+  t.style.width = (cv.width < 400 ? cv.width * 2 : Math.min(cv.width, 576)) + 'px';
+  $('pvInfo').textContent = `${cv.width}×${cv.height} nokta · ~${(cv.height / 8).toFixed(0)} mm`;
+}
+let pvT; function schedulePreview() { clearTimeout(pvT); pvT = setTimeout(preview, 150); }
+['dither'].forEach(id => $(id).addEventListener('change', preview));
+
+preview();
+if (!navigator.usb) log('Uyarı: WebUSB yok. Chrome/Edge (masaüstü veya Android, https) gerekli.');
+</script>
+</body>
+</html>
