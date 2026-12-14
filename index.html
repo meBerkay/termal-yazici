@@ -42,6 +42,40 @@
 <main>
   <h1>Termal Yazıcı <span id="badge" class="badge">bağlı değil</span></h1>
 
+
+  <!-- SIMPLE MODE -->
+  <div class="card" id="simple">
+    <div class="row">
+      <button id="sUsb">USB ile bağlan</button>
+      <button id="sBle" class="sec">Bluetooth ile bağlan</button>
+    </div>
+    <p id="sStatus" class="hint" style="font-size:14px">Bağlı değil</p>
+    <div class="grid" style="margin-top:10px">
+      <label>Başlık <input id="sTitle"></label>
+      <label>Ürün kodu <input id="sCode"></label>
+      <label>Bedenler <input id="sSub"></label>
+      <label>Adet <input id="sQty" type="number" min="1" max="500" value="1"></label>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button id="sPrint" class="need" style="font-size:18px;padding:14px 28px" disabled>YAZDIR</button>
+    </div>
+    <div class="row" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line)">
+      <label class="inl">Yazı etiketin kaç mm aşağısından başladı? <input id="sFix" type="text" inputmode="decimal" style="width:70px"></label>
+      <button id="sFixBtn" class="need sec" disabled>Hizala</button>
+    </div>
+    <p class="hint">Sadece yeni rulo takınca ya da kağıdı elle oynatınca gerekir.</p>
+  </div>
+
+  <!-- PREVIEW -->
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <b style="font-size:14px">Önizleme</b><span class="hint" id="pvInfo"></span>
+    </div>
+    <div class="preview" style="margin-top:8px"><canvas id="cv" width="576" height="10"></canvas></div>
+  </div>
+
+
+  <details id="adv" style="margin-bottom:12px"><summary style="cursor:pointer;color:var(--mut);padding:8px 0">Gelişmiş ayarlar</summary>
   <!-- CONNECTION + PAPER -->
   <div class="card">
     <div class="row">
@@ -328,15 +362,8 @@ Su ; 3 ; 10</textarea></label>
     </div>
   </div>
 
-  <!-- PREVIEW -->
-  <div class="card">
-    <div class="row" style="justify-content:space-between">
-      <b style="font-size:14px">Önizleme</b><span class="hint" id="pvInfo"></span>
-    </div>
-    <div class="preview" style="margin-top:8px"><canvas id="cv" width="576" height="10"></canvas></div>
-  </div>
-
   <div class="card"><div id="log"></div></div>
+  </details>
 </main>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
@@ -368,7 +395,9 @@ const isMini = () => !!(tx && tx.profile === 'm02');
 const paperW = () => { if (isMini()) return 384; const v = $('paper').value; return v === 'custom' ? Math.max(96, Math.round((+$('customW').value || 576) / 8) * 8) : +v; };
 
 // ---------- Tabs ----------
-let tab = 'text';
+let tab = 'label';
+document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x.dataset.tab === 'label'));
+document.querySelectorAll('.pane').forEach(p => p.classList.toggle('on', p.id === 'p-label'));
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
   tab = b.dataset.tab;
   document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
@@ -1115,6 +1144,19 @@ function preview() { lblInfo();
 }
 let pvT; function schedulePreview() { clearTimeout(pvT); pvT = setTimeout(preview, 150); }
 ['dither'].forEach(id => $(id).addEventListener('change', preview));
+
+// ---------- Simple mode wiring ----------
+const syncPairs = [['sTitle', 'dTitle'], ['sCode', 'dCode'], ['sSub', 'dSub'], ['sQty', 'dQty']];
+for (const [a, b] of syncPairs) {
+  $(a).value = $(b).value;
+  $(a).addEventListener('input', () => { $(b).value = $(a).value; store.set(b, $(a).value); schedulePreview(); });
+}
+$('sUsb').onclick = () => $('btnUsb').onclick();
+$('sBle').onclick = () => $('btnBle').onclick();
+$('sPrint').onclick = () => $('btnPrintLabel').onclick();
+$('sFixBtn').onclick = () => { $('qFix').value = $('sFix').value; $('sFix').value = ''; return $('btnQFix').onclick(); };
+new MutationObserver(() => { $('sStatus').textContent = $('status').textContent; $('sStatus').style.color = getComputedStyle($('status')).color; })
+  .observe($('status'), { childList: true, characterData: true, subtree: true, attributes: true });
 
 preview();
 if (!navigator.usb) log('Uyarı: WebUSB yok. Chrome/Edge (masaüstü veya Android, https) gerekli.');
