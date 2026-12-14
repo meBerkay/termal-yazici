@@ -56,6 +56,21 @@
       <label>Bedenler <input id="sSub"></label>
       <label>Adet <input id="sQty" type="number" min="1" max="500" value="1"></label>
     </div>
+    <div class="grid" style="margin-top:10px">
+      <label>QR kod
+        <select id="dQrMode">
+          <option value="code">Ürün kodu</option>
+          <option value="wa">WhatsApp bağlantısı</option>
+          <option value="custom">Özel (link / yazı)</option>
+          <option value="none">QR yok</option>
+        </select>
+      </label>
+      <label id="wWaNum">WhatsApp numarası <input id="dWaNum" type="tel" inputmode="tel" placeholder="0532 123 45 67"></label>
+      <label id="wWaMsg">Hazır mesaj (boş = yok) <input id="dWaMsg" placeholder="{kod} hakkında bilgi"></label>
+      <label id="wQrCustom">QR içeriği <input id="sQr" placeholder="https://..."></label>
+    </div>
+    <label class="inl" style="margin-top:8px"><input id="dBigQr" type="checkbox"> Büyük QR (sol tarafın tamamı; uzun linkler için)</label>
+    <p class="hint" id="qrInfo"></p>
     <div class="row" style="margin-top:12px">
       <button id="sPrint" class="need" style="font-size:18px;padding:14px 28px" disabled>YAZDIR</button>
     </div>
@@ -380,7 +395,7 @@ const store = {
 };
 const PERSIST = ['paper','customW','copies','cut','feed','cp','beep','drawer','fsize','font','align','lh','margin','bold','invert','asImage',
   'rTitle','rSub','rNo','rCur','rVat','rDisc','rItems','rFoot','rQr','rPay','rAutoNo','rDate','dither','thresh','contrast','imgScale',
-  'cType','cData','qrSize','qrEc','bcH','bcW','bcHri','lLang','lW','lH','lGap','lDpi','lRot','lOffX','lOffY','lDens','lSpeed','lPos','lCutDist','lCutMode','lCut','lEject','lCont','lCols','lColGap','lFill','dTitle','dCodeLbl','dCode','dSubLbl','dSub','dQr','dFont','dPad','dShowQr','dInvCode','dFrame','dBoldSub','dBulk','dQty','text'];
+  'cType','cData','qrSize','qrEc','bcH','bcW','bcHri','lLang','lW','lH','lGap','lDpi','lRot','lOffX','lOffY','lDens','lSpeed','lPos','lCutDist','lCutMode','lCut','lEject','lCont','lCols','lColGap','lFill','dTitle','dCodeLbl','dCode','dSubLbl','dSub','dQr','dFont','dPad','dShowQr','dInvCode','dFrame','dBoldSub','dBulk','dQty','dQrMode','dWaNum','dWaMsg','dBigQr','text'];
 for (const id of PERSIST) {
   const el = $(id), v = store.get(id, null);
   if (v !== null) { if (el.type === 'checkbox') el.checked = v; else el.value = v; }
@@ -794,7 +809,8 @@ function drawText(ctx, text, x, y, maxW, maxH, { bold = true, align = 'center', 
 function qrMatrix(text) {
   if (typeof qrcode === 'undefined') return null;
   qrcode.stringToBytes = qrcode.stringToBytesFuncs['UTF-8'];
-  const q = qrcode(0, 'M'); q.addData(text); q.make(); return q;
+  // L = smallest code → bigger modules on a 20 mm label
+  const q = qrcode(0, 'L'); q.addData(text); q.make(); return q;
 }
 function drawQr(ctx, text, x, y, size) {
   const q = qrMatrix(text);
@@ -803,6 +819,40 @@ function drawQr(ctx, text, x, y, size) {
   for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) ctx.fillRect(ox + c * m, oy + r * m, m, m);
 }
 function rrect(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+function waNumber(v) { // Turkish-friendly normalisation → international digits for wa.me
+  let n = String(v || '').replace(/\D/g, '');
+  if (n.startsWith('00')) n = n.slice(2);
+  if (n.startsWith('0')) n = '90' + n.slice(1);
+  if (n.length === 10 && n.startsWith('5')) n = '90' + n;
+  return n;
+}
+function qrText(code, sub, title) {
+  const fill = t => t.replace(/\{kod\}/g, code).replace(/\{beden\}/g, sub).replace(/\{baslik\}/g, title);
+  const mode = $('dQrMode').value;
+  if (mode === 'wa') { const n = waNumber($('dWaNum').value), m = fill($('dWaMsg').value.trim());
+    return n ? `https://wa.me/${n}` + (m ? `?text=${encodeURIComponent(m)}` : '') : ''; }
+  if (mode === 'custom') return fill($('dQr').value || '');
+  if (mode === 'none') return '';
+  return code;
+}
+function qrBoxDots() {
+  const { d, H } = labelDims(), pad = Math.round(lv('dPad') * d), ih = H - 2 * pad;
+  if ($('dBigQr').checked) return ih;
+  const W = labelDims().W, iw = W - 2 * pad, top = pad + ih * 0.24, rest = pad + ih - top, lblH = rest * 0.26;
+  return Math.floor(Math.min(pad + ih - (top + lblH + rest * 0.08), iw * 0.44));
+}
+function qrUi() {
+  const m = $('dQrMode').value;
+  $('wWaNum').style.display = $('wWaMsg').style.display = m === 'wa' ? '' : 'none';
+  $('wQrCustom').style.display = m === 'custom' ? '' : 'none';
+  $('dShowQr').checked = m !== 'none';
+  const t = qrText($('dCode').value, $('dSub').value, $('dTitle').value), el = $('qrInfo');
+  if (!t || typeof qrcode === 'undefined') { el.textContent = m === 'wa' && !t ? 'Numarayı yaz.' : ''; return; }
+  const n = qrMatrix(t).getModuleCount(), dots = Math.floor(qrBoxDots() / n);
+  el.style.color = dots >= 3 ? 'var(--ok)' : dots === 2 ? '#fbbf24' : 'var(--err)';
+  el.textContent = `QR: ${t.length} karakter, ${n}×${n} kare, kare başına ${dots} nokta — ` +
+    (dots >= 3 ? 'telefonla rahat okunur.' : (dots === 2 ? 'okunur ama sınırda' : 'çok sık, okunmayabilir!') + ($('dBigQr').checked ? '; mesajı kısalt ya da kaldır.' : '; "Büyük QR"yi aç ya da mesajı kısalt.'));
+}
 function designCanvas(rec = {}) {
   const { d, W, H } = labelDims();
   const title = rec.title ?? $('dTitle').value, code = rec.code ?? $('dCode').value, sub = rec.sub ?? $('dSub').value;
@@ -811,6 +861,18 @@ function designCanvas(rec = {}) {
   x.imageSmoothingEnabled = false;
   const iw = W - 2 * pad, ih = H - 2 * pad, X = pad, Y = pad;
   if ($('dFrame').checked) { x.lineWidth = Math.max(2, Math.round(d / 4)); rrect(x, X - pad/2, Y - pad/2, iw + pad, ih + pad, d * 1.5); x.stroke(); }
+  if ($('dBigQr').checked && $('dShowQr').checked) { // big-QR layout: QR fills the left side, text on the right
+    const qs = ih, gap = Math.round(d * 1.5), rX = X + qs + gap, rW = iw - qs - gap;
+    drawQr(x, qrText(code, sub, title), X, Y, qs);
+    drawText(x, title, rX, Y, rW, ih * 0.15, { family: fam });
+    const bY = Y + ih * 0.22, bH = ih * 0.36;
+    if ($('dInvCode').checked) { x.fillRect(Math.round(rX), Math.round(bY), Math.round(rW), Math.round(bH)); x.fillStyle = '#fff'; }
+    drawText(x, code, rX + rW * 0.06, bY + bH * 0.15, rW * 0.88, bH * 0.7, { bold: false, family: fam });
+    x.fillStyle = '#000';
+    drawText(x, $('dSubLbl').value, rX, Y + ih * 0.63, rW, ih * 0.13, { family: fam });
+    drawText(x, sub, rX, Y + ih * 0.80, rW, ih * 0.20, { bold: $('dBoldSub').checked, family: fam });
+    return binarize(cv, 140);
+  }
   // Row 1: title
   const tH = ih * 0.15; drawText(x, title, X, Y, iw, tH, { family: fam });
   const top = Y + ih * 0.24, rest = Y + ih - top;
@@ -822,7 +884,7 @@ function designCanvas(rec = {}) {
   drawText(x, $('dCodeLbl').value, X, top, leftW, lblH, { family: fam, align: showQr ? 'left' : 'left' });
   if (showQr) {
     const qTop = top + lblH + rest * 0.08, qs = Math.min(Y + ih - qTop, leftW);
-    const qText = ($('dQr').value || '{kod}').replace(/\{kod\}/g, code).replace(/\{beden\}/g, sub).replace(/\{baslik\}/g, title);
+    const qText = qrText(code, sub, title);
     drawQr(x, qText, X + Math.round((leftW * 0.6 - qs) / 2 > 0 ? (leftW * 0.6 - qs) / 2 : 0), Math.round(qTop), Math.floor(qs));
   }
   // Right: code box
@@ -1128,7 +1190,7 @@ function lblInfo() {
   }
   el.textContent = t;
 }
-function preview() { lblInfo();
+function preview() { lblInfo(); try { qrUi(); } catch {}
   let cv;
   try {
     if (tab === 'text') cv = binarize(renderBlocks(textBlocks(), paperW(), $('invert').checked));
@@ -1146,7 +1208,11 @@ let pvT; function schedulePreview() { clearTimeout(pvT); pvT = setTimeout(previe
 ['dither'].forEach(id => $(id).addEventListener('change', preview));
 
 // ---------- Simple mode wiring ----------
-const syncPairs = [['sTitle', 'dTitle'], ['sCode', 'dCode'], ['sSub', 'dSub'], ['sQty', 'dQty']];
+const syncPairs = [['sTitle', 'dTitle'], ['sCode', 'dCode'], ['sSub', 'dSub'], ['sQty', 'dQty'], ['sQr', 'dQr']];
+// migrate the old free-text QR setting: anything other than "{kod}" becomes "Özel"
+if (!store.get('mig_qrmode', false)) { const v = $('dQr').value.trim(); $('dQrMode').value = (!v || v === '{kod}') ? 'code' : 'custom'; store.set('dQrMode', $('dQrMode').value); store.set('mig_qrmode', true); }
+['dQrMode', 'dWaNum', 'dWaMsg'].forEach(id => $(id).addEventListener('input', qrUi));
+$('dQrMode').addEventListener('change', () => { if ($('dQrMode').value === 'wa') { $('dBigQr').checked = true; store.set('dBigQr', true); } qrUi(); store.set('dShowQr', $('dShowQr').checked); preview(); });
 for (const [a, b] of syncPairs) {
   $(a).value = $(b).value;
   $(a).addEventListener('input', () => { $(b).value = $(a).value; store.set(b, $(a).value); schedulePreview(); });
