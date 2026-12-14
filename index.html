@@ -242,6 +242,14 @@ Su ; 3 ; 10</textarea></label>
         <label class="inl"><input id="lFill" type="checkbox" checked> Çift sırada satırı doldur (tek adet basınca yan sütuna da bas)</label>
       </div>
       <p class="hint" id="lblInfo" style="color:#fbbf24"></p>
+      <div class="card" style="background:#14181d;margin-top:10px;border-color:#3b82f6">
+        <b style="font-size:13px">Hızlı hiza düzeltme</b>
+        <p class="hint" style="margin-top:4px">Son baskıda yazının üst çizgisi, etiketin üst kenarından kaç mm <b>aşağıda</b> başladı? Yaz ve bas: kağıt hemen ilerler, bir sonraki baskı etiketin başından başlar.</p>
+        <div class="row">
+          <label class="inl">mm <input id="qFix" type="text" inputmode="decimal" style="width:70px"></label>
+          <button id="btnQFix" class="need sm" disabled>Kağıdı hizala</button>
+        </div>
+      </div>
       <div class="card" style="background:#14181d;margin-top:10px">
         <b style="font-size:13px">Hizalama sihirbazı</b>
         <p class="hint" style="margin-top:4px">1) <b>Hizalama testi</b>'ne bas: 5 numaralı çerçeve basar. 2) Aşağıdaki iki değeri cetvelle ölçüp yaz (çerçeve etiketin üst kenarından <b>aşağıdaysa artı</b>, yukarı taşmışsa eksi). 3) <b>Uygula</b>, sonra testi tekrarla.</p>
@@ -977,6 +985,18 @@ $('btnSensorTest').onclick = async () => {
     } else {
       setStatus('❌ Sensör hiç değişmedi: bu yazıcı etiket boşluğunu göremiyor. Hesapla takip etmeye devam.', 'err');
     }
+  } catch (e) { fail(e); }
+};
+$('btnQFix').onclick = async () => {
+  try {
+    const x = num('qFix'); if (isNaN(x) || x < 0) throw new Error('Yazının etiket üstünden kaç mm aşağıda başladığını yaz (0 veya daha büyük)');
+    const d = lv('lDpi') || 8, pitch = Math.round((lv('lH') + lv('lGap')) * d);
+    // Head is at the end of the last job = where the next job would start (after lblState.skip).
+    // That start point is x mm below a label top, so moving (pitch − x) more reaches the next label top.
+    const adv = ((lblState.skip + pitch - Math.round(x * d)) % pitch + pitch) % pitch;
+    if (adv) await send(concat([[ESC, 0x40], feedRows(adv)]));
+    lblState.skip = 0; $('qFix').value = '';
+    setStatus(`Kağıt ${(adv / d).toFixed(1)} mm ilerletildi. Şimdi bas: etiketin başından başlamalı.`, 'ok');
   } catch (e) { fail(e); }
 };
 $('btnLblAligned').onclick = () => { store.set('lastAlignGapCut', false); lblState.skip = 0; setStatus('Konum sıfırlandı: bir sonraki baskı şu anki noktadan başlar', 'ok'); };
