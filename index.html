@@ -903,11 +903,13 @@ $('btnCutFix').onclick = () => {
 $('btnGapAtCutter').onclick = () => {
   // The gap between two labels sits on the cutter/tear edge. The head is lCutDist behind that,
   // i.e. (cutDist − gap/2) below the top of the label under the head. Feed the rest of a pitch to reach the next label top.
-  const d = lv('lDpi') || 8, pitch = Math.round((lv('lH') + lv('lGap')) * d), into = Math.round((lv('lCutDist') - lv('lGap') / 2) * d);
+  // gapCutAdj: learned correction (mm) from the wizard's "1. çerçeve" value, so this button gets better each time it is corrected
+  const d = lv('lDpi') || 8, pitch = Math.round((lv('lH') + lv('lGap')) * d), into = Math.round((lv('lCutDist') - lv('lGap') / 2 + store.get('gapCutAdj', 0)) * d);
   lblState.skip = ((pitch - into) % pitch + pitch) % pitch;
+  store.set('lastAlignGapCut', true);
   setStatus(`Hizalandı: sonraki baskı ${(lblState.skip / d).toFixed(1)} mm ilerletip etiket başından başlayacak`, 'ok');
 };
-$('btnLblAligned').onclick = () => { lblState.skip = 0; setStatus('Konum sıfırlandı: bir sonraki baskı şu anki noktadan başlar', 'ok'); };
+$('btnLblAligned').onclick = () => { store.set('lastAlignGapCut', false); lblState.skip = 0; setStatus('Konum sıfırlandı: bir sonraki baskı şu anki noktadan başlar', 'ok'); };
 $('btnCutDist').onclick = async () => { try { await send(concat([[ESC, 0x40], raster(cutDistCanvas()), [GS, 0x56, 0x01]])); setStatus('Kesilen/yırtılan kenarda okunan mm değerini "Kesici mesafesi"ne yaz', 'ok'); } catch (e) { fail(e); } };
 function alignCanvas(no = '') {
   const { d, W, H } = labelDims(), cv = newCanvas(W, H), x = cv.getContext('2d');
@@ -936,7 +938,9 @@ $('btnCalApply').onclick = () => {
   }
   if (!isNaN(f) && f !== 0) { // start offset → shift the next job's start
     const pitch = Math.round((lv('lH') + lv('lGap')) * d), s1 = Math.round(f * d);
-    lblState.skip = ((lblState.skip - s1) % pitch + pitch) % pitch; msgs.push(`başlangıç ${f > 0 ? f + ' mm erkene' : -f + ' mm geriye'} alındı`);
+    lblState.skip = ((lblState.skip - s1) % pitch + pitch) % pitch;
+    if (store.get('lastAlignGapCut', false)) store.set('gapCutAdj', Math.round((store.get('gapCutAdj', 0) + f) * 10) / 10);
+    msgs.push(`başlangıç ${f > 0 ? f + ' mm erkene' : -f + ' mm geriye'} alındı`);
   }
   const cx = num('calX');
   if (!isNaN(cx) && cx !== 0) { const nx = Math.round((lv('lOffX') - cx) * 2) / 2; $('lOffX').value = nx; store.set('lOffX', String(nx)); msgs.push(`Kaydırma X ${nx} mm`); }
