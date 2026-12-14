@@ -414,7 +414,9 @@ async function connectSerial() {
 // ---- Bluetooth mini printers (Phomemo M02 / M02L family). Protocol per the open-source phomemo-tools project. ----
 const BLE_SERVICES = [0xff00, 0x18f0, 0xae30, 0xfee7, 0xae3a, '49535343-fe7d-4ae5-8fa9-9fafd205e455', 'e7810a71-73ae-499d-8c15-faa9aef0c3f2'];
 const M02_HEAD = [0x1b, 0x40, 0x1b, 0x61, 0x01, 0x1f, 0x11, 0x02, 0x04];
-const M02_FOOT = [0x1b, 0x64, 0x02, 0x1b, 0x64, 0x02, 0x1f, 0x11, 0x08, 0x1f, 0x11, 0x0e, 0x1f, 0x11, 0x07, 0x1f, 0x11, 0x09];
+// Footer without the two "ESC d 2" line feeds: those moved the paper by an amount the app could not track,
+// which shifted every following job on a die-cut label roll. Paper movement is done with raster rows instead.
+const M02_FOOT = [0x1f, 0x11, 0x08, 0x1f, 0x11, 0x0e, 0x1f, 0x11, 0x07, 0x1f, 0x11, 0x09];
 async function connectBle() {
   if (!navigator.bluetooth) throw new Error('Bu tarayıcı Web Bluetooth desteklemiyor (Android/Mac/Windows Chrome kullanın; iPhone desteklemez).');
   const dev = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: BLE_SERVICES });
