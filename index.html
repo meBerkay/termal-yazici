@@ -245,9 +245,9 @@ Su ; 3 ; 10</textarea></label>
         <b style="font-size:13px">Hizalama sihirbazı</b>
         <p class="hint" style="margin-top:4px">1) <b>Hizalama testi</b>'ne bas: 5 numaralı çerçeve basar. 2) Aşağıdaki iki değeri cetvelle ölçüp yaz (çerçeve etiketin üst kenarından <b>aşağıdaysa artı</b>, yukarı taşmışsa eksi). 3) <b>Uygula</b>, sonra testi tekrarla.</p>
         <div class="row">
-          <label class="inl">1. çerçeve kayması (mm) <input id="calFirst" type="number" step="0.5" style="width:80px"></label>
-          <label class="inl">5. çerçeve kayması (mm) <input id="calLast" type="number" step="0.5" style="width:80px"></label>
-          <label class="inl">Sol kenar kayması (mm, solda taşıyorsa eksi) <input id="calX" type="number" step="0.5" style="width:80px"></label>
+          <label class="inl">1. çerçeve kayması (mm) <input id="calFirst" type="text" inputmode="decimal" style="width:70px"><button type="button" class="sec sm pm" data-for="calFirst">±</button></label>
+          <label class="inl">5. çerçeve kayması (mm) <input id="calLast" type="text" inputmode="decimal" style="width:70px"><button type="button" class="sec sm pm" data-for="calLast">±</button></label>
+          <label class="inl">Sol kenar kayması (mm, solda taşıyorsa eksi) <input id="calX" type="text" inputmode="decimal" style="width:70px"><button type="button" class="sec sm pm" data-for="calX">±</button></label>
           <button id="btnCalApply" class="sec sm">Uygula</button>
         </div>
       </div>
@@ -910,8 +910,10 @@ $('btnLblTest').onclick = async () => {
     setStatus('Hizalama testi basıldı: 1. ve 5. çerçevenin kaymasını ölç, sihirbaza yaz', 'ok');
   } catch (e) { fail(e); }
 };
+const num = id => { const v = String($(id).value).trim().replace(',', '.').replace('−', '-'); return v === '' ? NaN : parseFloat(v); };
+document.querySelectorAll('.pm').forEach(b => b.onclick = () => { const el = $(b.dataset.for); let v = String(el.value).trim(); el.value = v.startsWith('-') ? v.slice(1) : '-' + v; });
 $('btnCalApply').onclick = () => {
-  const d = lv('lDpi') || 8, f = parseFloat($('calFirst').value), l = parseFloat($('calLast').value), msgs = [];
+  const d = lv('lDpi') || 8, f = num('calFirst'), l = num('calLast'), msgs = [];
   if (!isNaN(f) && !isNaN(l)) { // drift over 4 labels → correct the gap
     const g = Math.round((lv('lGap') - (l - f) / 4) * 10) / 10;
     if (g < 0) return setStatus('Hesaplanan boşluk negatif çıktı; etiket yüksekliğini kontrol et', 'err');
@@ -921,7 +923,7 @@ $('btnCalApply').onclick = () => {
     const pitch = Math.round((lv('lH') + lv('lGap')) * d), s1 = Math.round(f * d);
     lblState.skip = ((lblState.skip - s1) % pitch + pitch) % pitch; msgs.push(`başlangıç ${f > 0 ? f + ' mm erkene' : -f + ' mm geriye'} alındı`);
   }
-  const cx = parseFloat($('calX').value);
+  const cx = num('calX');
   if (!isNaN(cx) && cx !== 0) { const nx = Math.round((lv('lOffX') - cx) * 2) / 2; $('lOffX').value = nx; store.set('lOffX', String(nx)); msgs.push(`Kaydırma X ${nx} mm`); }
   $('calFirst').value = ''; $('calLast').value = ''; $('calX').value = '';
   setStatus(msgs.length ? 'Uygulandı: ' + msgs.join(', ') + '. Testi tekrarla.' : 'Önce ölçüleri yaz', msgs.length ? 'ok' : 'err');
