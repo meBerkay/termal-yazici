@@ -1210,9 +1210,10 @@ let pvT; function schedulePreview() { clearTimeout(pvT); pvT = setTimeout(previe
 // ---------- Simple mode wiring ----------
 const syncPairs = [['sTitle', 'dTitle'], ['sCode', 'dCode'], ['sSub', 'dSub'], ['sQty', 'dQty'], ['sQr', 'dQr']];
 // migrate the old free-text QR setting: anything other than "{kod}" becomes "Özel"
+if (!store.get('mig_bigqr_off', false)) { $('dBigQr').checked = false; store.set('dBigQr', false); store.set('mig_bigqr_off', true); }
 if (!store.get('mig_qrmode', false)) { const v = $('dQr').value.trim(); $('dQrMode').value = (!v || v === '{kod}') ? 'code' : 'custom'; store.set('dQrMode', $('dQrMode').value); store.set('mig_qrmode', true); }
 ['dQrMode', 'dWaNum', 'dWaMsg'].forEach(id => $(id).addEventListener('input', qrUi));
-$('dQrMode').addEventListener('change', () => { if ($('dQrMode').value === 'wa') { $('dBigQr').checked = true; store.set('dBigQr', true); } qrUi(); store.set('dShowQr', $('dShowQr').checked); preview(); });
+$('dQrMode').addEventListener('change', () => { qrUi(); store.set('dShowQr', $('dShowQr').checked); preview(); });
 for (const [a, b] of syncPairs) {
   $(a).value = $(b).value;
   $(a).addEventListener('input', () => { $(b).value = $(a).value; store.set(b, $(a).value); schedulePreview(); });
