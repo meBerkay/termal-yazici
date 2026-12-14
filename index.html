@@ -295,7 +295,8 @@ Su ; 3 ; 10</textarea></label>
         <button id="btnLblFeed" class="need sec sm" disabled>1 etiket ilerlet</button>
         <button id="btnLblTest" class="need sec sm" disabled>Hizalama testi</button>
         <button id="btnCutDist" class="need sec sm" disabled>Kesici mesafesi testi</button>
-        <button id="btnLblAligned" class="sec sm">Etiket başı hizada (sıfırla)</button>
+        <button id="btnLblAligned" class="sec sm">Etiket başı kafada (sıfırla)</button>
+        <button id="btnGapAtCutter" class="sec sm">Boşluk kesicide (hizala)</button>
       </div>
       <p class="hint"><b>Fiş yazıcısında etiket:</b> Yazıcı etiketler arasındaki boşluğu algılayamaz, aralığı uygulama hesaplar (etiket boyu + boşluk). İlk kurulumda: 1) Fiş kağıdındayken <b>Hizalama testi</b> ile 40 mm kutunun hangi kenara çıktığına bak, etiket rulosunu o tarafa daya ve konumu ona göre seç. 2) <b>Kesici mesafesi testi</b> bas, kesilen/yırtılan kenardaki mm değerini yaz. 3) Etiket rulosunu tak, bir etiketin üst kenarı baskı kafasına gelecek şekilde <b>1 etiket ilerlet</b> / Kaydırma Y ile ayarla, sonra <b>Etiket başı hizada</b>'ya bas. Etiketler yavaş yavaş kayıyorsa "boşluk" değerini 0.1 mm adımlarla düzelt.</p>
     </div>
@@ -896,6 +897,13 @@ $('btnCutFix').onclick = () => {
   const pitch = lv('lH') + lv('lGap'); while (dNew < 0) dNew += pitch;
   dNew = Math.round(dNew * 2) / 2; $('lCutDist').value = dNew; store.set('lCutDist', String(dNew)); $('lCutAt').value = '';
   setStatus(`Kesici mesafesi ${dNew} mm yapıldı. Bir etiketle tekrar dene.`, 'ok'); log(`Kesim düzeltme: kesik ${x} mm → mesafe ${dNew} mm`);
+};
+$('btnGapAtCutter').onclick = () => {
+  // The gap between two labels sits on the cutter/tear edge. The head is lCutDist behind that,
+  // i.e. (cutDist − gap/2) below the top of the label under the head. Feed the rest of a pitch to reach the next label top.
+  const d = lv('lDpi') || 8, pitch = Math.round((lv('lH') + lv('lGap')) * d), into = Math.round((lv('lCutDist') - lv('lGap') / 2) * d);
+  lblState.skip = ((pitch - into) % pitch + pitch) % pitch;
+  setStatus(`Hizalandı: sonraki baskı ${(lblState.skip / d).toFixed(1)} mm ilerletip etiket başından başlayacak`, 'ok');
 };
 $('btnLblAligned').onclick = () => { lblState.skip = 0; setStatus('Konum sıfırlandı: bir sonraki baskı şu anki noktadan başlar', 'ok'); };
 $('btnCutDist').onclick = async () => { try { await send(concat([[ESC, 0x40], raster(cutDistCanvas()), [GS, 0x56, 0x01]])); setStatus('Kesilen/yırtılan kenarda okunan mm değerini "Kesici mesafesi"ne yaz', 'ok'); } catch (e) { fail(e); } };
