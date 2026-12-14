@@ -211,14 +211,14 @@ Su ; 3 ; 10</textarea></label>
         </label>
         <label>Etiket genişliği (mm) <input id="lW" type="number" value="40" min="10" max="110" step="0.5"></label>
         <label>Etiket yüksekliği (mm) <input id="lH" type="number" value="20" min="10" max="200" step="0.5"></label>
-        <label>Etiketler arası boşluk (mm) <input id="lGap" type="number" value="3.2" min="0" max="10" step="0.1"></label>
+        <label>Etiketler arası boşluk (mm) <input id="lGap" type="number" value="2" min="0" max="10" step="0.1"></label>
         <label>Çözünürlük
           <select id="lDpi"><option value="8">203 dpi (8 nokta/mm)</option><option value="12">300 dpi (12 nokta/mm)</option></select>
         </label>
         <label>Yön
           <select id="lRot"><option value="0">Normal</option><option value="180">180° çevir</option><option value="90">90° döndür (dikey rulo)</option></select>
         </label>
-        <label>Kaydırma X (mm) <input id="lOffX" type="number" value="4" min="-10" max="60" step="0.5"></label>
+        <label>Kaydırma X (mm) <input id="lOffX" type="number" value="0" min="-10" max="60" step="0.5"></label>
         <label>Kaydırma Y (mm) <input id="lOffY" type="number" value="0" min="-10" max="20" step="0.5"></label>
         <label>Koyuluk (TSPL 1–15) <input id="lDens" type="number" value="10" min="1" max="15"></label>
         <label>Hız (TSPL 1–6) <input id="lSpeed" type="number" value="3" min="1" max="6"></label>
@@ -349,8 +349,8 @@ for (const id of PERSIST) {
   el.addEventListener('change', () => { store.set(id, el.type === 'checkbox' ? el.checked : el.value); preview(); });
   el.addEventListener('input', () => { if (el.type !== 'checkbox') store.set(id, el.value); schedulePreview(); });
 }
-// One-time: apply the calibration measured on this printer + 40×20 roll (gap 3.2 mm, X +4 mm)
-if (!store.get('mig_cal1', false)) { $('lGap').value = '3.2'; $('lOffX').value = '4'; store.set('lGap', '3.2'); store.set('lOffX', '4'); store.set('mig_cal1', true); }
+// Defaults measured on this printer + 40×20 roll: gap 2 mm, X 0 mm (applied once on a new device)
+if (!store.get('mig_cal2', false)) { if (!store.get('mig_cal1', false)) { $('lGap').value = '2'; $('lOffX').value = '0'; store.set('lGap', '2'); store.set('lOffX', '0'); } store.set('mig_cal1', true); store.set('mig_cal2', true); }
 if (!store.get('mig_lang2', false)) { $('lLang').value = 'escpos'; store.set('lLang', 'escpos'); store.set('mig_lang2', true); }
 const paperW = () => { const v = $('paper').value; return v === 'custom' ? Math.max(96, Math.round((+$('customW').value || 576) / 8) * 8) : +v; };
 
