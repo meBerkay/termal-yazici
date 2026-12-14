@@ -297,6 +297,7 @@ Su ; 3 ; 10</textarea></label>
         <button id="btnCutDist" class="need sec sm" disabled>Kesici mesafesi testi</button>
         <button id="btnLblAligned" class="sec sm">Etiket başı kafada (sıfırla)</button>
         <button id="btnGapAtCutter" class="sec sm">Boşluk kesicide (hizala)</button>
+        <button id="btnSensorTest" class="need sec sm" disabled>Sensör testi (otomatik algılama mümkün mü?)</button>
       </div>
       <p class="hint"><b>Fiş yazıcısında etiket:</b> Yazıcı etiketler arasındaki boşluğu algılayamaz, aralığı uygulama hesaplar (etiket boyu + boşluk). İlk kurulumda: 1) Fiş kağıdındayken <b>Hizalama testi</b> ile 40 mm kutunun hangi kenara çıktığına bak, etiket rulosunu o tarafa daya ve konumu ona göre seç. 2) <b>Kesici mesafesi testi</b> bas, kesilen/yırtılan kenardaki mm değerini yaz. 3) Etiket rulosunu tak, bir etiketin üst kenarı baskı kafasına gelecek şekilde <b>1 etiket ilerlet</b> / Kaydırma Y ile ayarla, sonra <b>Etiket başı hizada</b>'ya bas. Etiketler yavaş yavaş kayıyorsa "boşluk" değerini 0.1 mm adımlarla düzelt.</p>
     </div>
@@ -908,6 +909,32 @@ $('btnGapAtCutter').onclick = () => {
   lblState.skip = ((pitch - into) % pitch + pitch) % pitch;
   store.set('lastAlignGapCut', true);
   setStatus(`Hizalandı: sonraki baskı ${(lblState.skip / d).toFixed(1)} mm ilerletip etiket başından başlayacak`, 'ok');
+};
+// Experiment: can the receipt printer's paper sensor see label gaps? Feed 1 mm at a time and read real-time status.
+$('btnSensorTest').onclick = async () => {
+  try {
+    if (!tx || !tx.read) throw new Error('Bu bağlantıda yazıcıdan okuma yapılamıyor (USB ile bağlan)');
+    const d = lv('lDpi') || 8, steps = Math.ceil((lv('lH') + lv('lGap')) * 1.5); // 1.5 label pitches
+    if (!confirm(`Kağıt ${steps} mm, 1'er mm ilerletilip her adımda yazıcının sensörleri okunacak (yaklaşık ${Math.round(steps * 0.4)} sn). Devam?`)) return;
+    const hex = r => r ? [...r].map(b => b.toString(16).padStart(2, '0')).join('') : '--';
+    const rows = [];
+    for (let mm = 0; mm <= steps; mm++) {
+      if (mm) await tx.write(U8(feedRows(d)));
+      await new Promise(r => setTimeout(r, 250));
+      const v = [];
+      for (const n of [1, 2, 4]) { await tx.write(new Uint8Array([0x10, 0x04, n])); v.push(hex(await tx.read(400))); }
+      rows.push({ mm, v: v.join(' ') });
+      setStatus(`Sensör testi: ${mm}/${steps} mm`, 'ok');
+    }
+    const distinct = [...new Set(rows.map(r => r.v))];
+    log('Sensör testi (mm: DLE EOT 1 / 2 / 4):\n' + rows.map(r => `${String(r.mm).padStart(3)} mm: ${r.v}`).join('\n'));
+    if (distinct.length > 1) {
+      const changes = rows.filter((r, i) => i && r.v !== rows[i - 1].v).map(r => r.mm + ' mm');
+      setStatus(`✅ Sensör değer değiştirdi: ${changes.join(', ')}. Kayıt alanındaki tabloyu bana gönder, otomatik algılamayı kuralım.`, 'ok');
+    } else {
+      setStatus('❌ Sensör hiç değişmedi: bu yazıcı etiket boşluğunu göremiyor. Hesapla takip etmeye devam.', 'err');
+    }
+  } catch (e) { fail(e); }
 };
 $('btnLblAligned').onclick = () => { store.set('lastAlignGapCut', false); lblState.skip = 0; setStatus('Konum sıfırlandı: bir sonraki baskı şu anki noktadan başlar', 'ok'); };
 $('btnCutDist').onclick = async () => { try { await send(concat([[ESC, 0x40], raster(cutDistCanvas()), [GS, 0x56, 0x01]])); setStatus('Kesilen/yırtılan kenarda okunan mm değerini "Kesici mesafesi"ne yaz', 'ok'); } catch (e) { fail(e); } };
