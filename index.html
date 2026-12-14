@@ -222,7 +222,11 @@ Su ; 3 ; 10</textarea></label>
         <label>Kaydırma Y (mm) <input id="lOffY" type="number" value="0" min="-10" max="20" step="0.5"></label>
         <label>Koyuluk (TSPL 1–15) <input id="lDens" type="number" value="10" min="1" max="15"></label>
         <label>Hız (TSPL 1–6) <input id="lSpeed" type="number" value="3" min="1" max="6"></label>
-        <label>Etiket konumu (fiş yazıcı)
+        <label>Sütun (yan yana etiket)
+          <select id="lCols"><option value="1">1 (tek sıra)</option><option value="2">2 (çift sıra)</option><option value="3">3</option></select>
+        </label>
+        <label>Sütunlar arası boşluk (mm) <input id="lColGap" type="number" value="2" min="0" max="20" step="0.1"></label>
+        <label>Etiket konumu (tek sıra)
           <select id="lPos"><option value="left">Sola dayalı</option><option value="center">Ortada</option><option value="right">Sağa dayalı</option></select>
         </label>
         <label>Kesici/yırtma mesafesi (mm) <input id="lCutDist" type="number" value="12.5" min="0" max="40" step="0.5"></label>
@@ -234,8 +238,18 @@ Su ; 3 ; 10</textarea></label>
         <label class="inl"><input id="lCut" type="checkbox"> <b>Kes</b></label>
         <label class="inl"><input id="lEject" type="checkbox" checked> Son etiketi dışarı çıkar (yırtılabilsin)</label>
         <label class="inl"><input id="lCont" type="checkbox"> Sürekli kağıt (fiş rulosu / kesilmemiş etiket)</label>
+        <label class="inl"><input id="lFill" type="checkbox" checked> Çift sırada satırı doldur (tek adet basınca yan sütuna da bas)</label>
       </div>
       <p class="hint" id="lblInfo" style="color:#fbbf24"></p>
+      <div class="card" style="background:#14181d;margin-top:10px">
+        <b style="font-size:13px">Hizalama sihirbazı</b>
+        <p class="hint" style="margin-top:4px">1) <b>Hizalama testi</b>'ne bas: 5 numaralı çerçeve basar. 2) Aşağıdaki iki değeri cetvelle ölçüp yaz (çerçeve etiketin üst kenarından <b>aşağıdaysa artı</b>, yukarı taşmışsa eksi). 3) <b>Uygula</b>, sonra testi tekrarla.</p>
+        <div class="row">
+          <label class="inl">1. çerçeve kayması (mm) <input id="calFirst" type="number" step="0.5" style="width:80px"></label>
+          <label class="inl">5. çerçeve kayması (mm) <input id="calLast" type="number" step="0.5" style="width:80px"></label>
+          <button id="btnCalApply" class="sec sm">Uygula</button>
+        </div>
+      </div>
       <div class="row" style="margin-top:8px">
         <label class="inl">Kesim yanlış mı? Kesik, etiketin <b>üst kenarından</b> kaç mm aşağıda? <input id="lCutAt" type="number" step="0.5" min="0" max="200" style="width:80px"></label>
         <button id="btnCutFix" class="sec sm">Kesimi düzelt</button>
@@ -327,7 +341,7 @@ const store = {
 };
 const PERSIST = ['paper','customW','copies','cut','feed','cp','beep','drawer','fsize','font','align','lh','margin','bold','invert','asImage',
   'rTitle','rSub','rNo','rCur','rVat','rDisc','rItems','rFoot','rQr','rPay','rAutoNo','rDate','dither','thresh','contrast','imgScale',
-  'cType','cData','qrSize','qrEc','bcH','bcW','bcHri','lLang','lW','lH','lGap','lDpi','lRot','lOffX','lOffY','lDens','lSpeed','lPos','lCutDist','lCutMode','lCut','lEject','lCont','dTitle','dCodeLbl','dCode','dSubLbl','dSub','dQr','dFont','dPad','dShowQr','dInvCode','dFrame','dBoldSub','dBulk','dQty','text'];
+  'cType','cData','qrSize','qrEc','bcH','bcW','bcHri','lLang','lW','lH','lGap','lDpi','lRot','lOffX','lOffY','lDens','lSpeed','lPos','lCutDist','lCutMode','lCut','lEject','lCont','lCols','lColGap','lFill','dTitle','dCodeLbl','dCode','dSubLbl','dSub','dQr','dFont','dPad','dShowQr','dInvCode','dFrame','dBoldSub','dBulk','dQty','text'];
 for (const id of PERSIST) {
   const el = $(id), v = store.get(id, null);
   if (v !== null) { if (el.type === 'checkbox') el.checked = v; else el.value = v; }
@@ -750,9 +764,9 @@ function bitsOf(cv, blackBit) { // row-major 1bpp; blackBit=1 → set bit for bl
   return { bw, h, data: out };
 }
 const asc = s => new TextEncoder().encode(s);
-function tsplJob(cv, qty) {
-  const d = lv('lDpi') || 8, rot = +$('lRot').value, w = rot === 90 ? lv('lH') : lv('lW'), h = rot === 90 ? lv('lW') : lv('lH');
-  const ox = Math.max(0, Math.round(lv('lOffX') * d)), oy = Math.round(lv('lOffY') * d);
+function tsplJob(cv, qty, wOverride) {
+  const d = lv('lDpi') || 8, rot = +$('lRot').value, w = wOverride || (rot === 90 ? lv('lH') : lv('lW')), h = rot === 90 ? lv('lW') : lv('lH');
+  const ox = wOverride ? 0 : Math.max(0, Math.round(lv('lOffX') * d)), oy = Math.round(lv('lOffY') * d);
   const { bw, h: bh, data } = bitsOf(cv, false); // TSPL: 0 = black
   return concat([asc(`SIZE ${w} mm,${h} mm\r\nGAP ${lv('lGap')} mm,0 mm\r\nDIRECTION ${rot === 180 ? 0 : 1},0\r\nREFERENCE 0,0\r\nSHIFT ${oy}\r\nDENSITY ${lv('lDens')}\r\nSPEED ${lv('lSpeed')}\r\nSET TEAR ON\r\n${tsplCutCmd()}CLS\r\nBITMAP ${ox},0,${bw},${bh},0,`), data, asc(`\r\nPRINT 1,${qty}\r\n`)]);
 }
@@ -770,12 +784,29 @@ function labelX(cvW) {
   let x = pos === 'center' ? (head - cvW) / 2 : pos === 'right' ? head - cvW : 0;
   return Math.max(0, Math.round(x + lv('lOffX') * d));
 }
+function composeRows(cvs) {
+  // Places labels next to each other for multi-column rolls; returns one canvas per printed row.
+  const d = lv('lDpi') || 8, cols = +$('lCols').value || 1;
+  const rot180 = cv => +$('lRot').value === 180 ? rotateCanvas(cv, 180) : cv;
+  if (cols === 1) return cvs.map(cv => { let img = rot180(cv); const ox = labelX(img.width);
+    if (ox) { const c = newCanvas(img.width + ox, img.height); c.getContext('2d').drawImage(img, ox, 0); img = c; } return img; });
+  const list = [...cvs];
+  if ($('lFill').checked) while (list.length % cols) list.push(list[list.length - 1]);
+  const w = cvs[0].width, h = cvs[0].height, cg = Math.round(lv('lColGap') * d), x0 = Math.max(0, Math.round(lv('lOffX') * d));
+  let rowW = Math.ceil((x0 + cols * w + (cols - 1) * cg) / 8) * 8; const rows = [];
+  if ($('lLang').value !== 'tspl' && rowW > paperW()) { log(`Uyarı: ${cols} sütun ${(rowW / d).toFixed(1)} mm tutuyor, baskı kafası ${(paperW() / d).toFixed(0)} mm. Taşan kısım basılamaz.`); rowW = paperW(); }
+  for (let i = 0; i < list.length; i += cols) {
+    const c = newCanvas(rowW, h), x = c.getContext('2d');
+    list.slice(i, i + cols).forEach((cv, k) => x.drawImage(cv, x0 + k * (w + cg), 0));
+    rows.push(rot180(c));
+  }
+  return rows;
+}
 function sliceCanvas(cv, y0, y1) { const c = newCanvas(cv.width, y1 - y0); c.getContext('2d').drawImage(cv, 0, -y0); return c; }
 function escposLabelJob(cvs) {
   // Sequential only: print → feed → cut. No cut command is ever sent in the middle of an image.
   const d = lv('lDpi') || 8;
-  const prep = cvs.map(cv => { let img = +$('lRot').value === 180 ? rotateCanvas(cv, 180) : cv; const ox = labelX(img.width);
-    if (ox) { const c = newCanvas(img.width + ox, img.height); c.getContext('2d').drawImage(img, ox, 0); img = c; } return img; });
+  const prep = composeRows(cvs);
   const h = prep[0].height, gap = Math.round(lv('lGap') * d), pitch = h + gap, half = Math.round(gap / 2);
   const D = Math.round(lv('lCutDist') * d), cutOn = $('lCut').checked, each = $('lCutMode').value === 'each', eject = $('lEject').checked;
   const out = [[ESC, 0x40, ESC, 0x32], feedRows(lblState.skip + Math.max(0, Math.round(lv('lOffY') * d)))];
@@ -806,7 +837,12 @@ function escposLabelJob(cvs) {
 }
 function tsplCutCmd() { return !$('lCut').checked ? 'SET CUTTER OFF\r\n' : $('lCutMode').value === 'each' ? 'SET CUTTER 1\r\n' : 'SET CUTTER BATCH\r\n'; }
 async function printLabels(recs) { // recs: [{rec, qty}]
-  if ($('lLang').value === 'tspl') { for (const { rec, qty } of recs) await send(tsplJob(labelPrintCanvas(rec), qty)); return; }
+  if ($('lLang').value === 'tspl') {
+    if ((+$('lCols').value || 1) === 1) { for (const { rec, qty } of recs) await send(tsplJob(labelPrintCanvas(rec), qty)); return; }
+    const all = []; for (const { rec, qty } of recs) { const cv = labelPrintCanvas(rec); for (let i = 0; i < qty; i++) all.push(cv); }
+    for (const row of composeRows(all)) await send(tsplJob(row, 1, row.width / (lv('lDpi') || 8)));
+    return;
+  }
   const cvs = []; for (const { rec, qty } of recs) { const cv = labelPrintCanvas(rec); for (let i = 0; i < qty; i++) cvs.push(cv); }
   const saved = lblState.skip;
   try { await send(escposLabelJob(cvs)); } catch (e) { lblState.skip = saved; throw e; }
@@ -847,14 +883,37 @@ $('btnCutFix').onclick = () => {
 };
 $('btnLblAligned').onclick = () => { lblState.skip = 0; setStatus('Konum sıfırlandı: bir sonraki baskı şu anki noktadan başlar', 'ok'); };
 $('btnCutDist').onclick = async () => { try { await send(concat([[ESC, 0x40], raster(cutDistCanvas()), [GS, 0x56, 0x01]])); setStatus('Kesilen/yırtılan kenarda okunan mm değerini "Kesici mesafesi"ne yaz', 'ok'); } catch (e) { fail(e); } };
-function alignCanvas() {
+function alignCanvas(no = '') {
   const { d, W, H } = labelDims(), cv = newCanvas(W, H), x = cv.getContext('2d');
   x.lineWidth = 2; x.strokeRect(1, 1, W - 2, H - 2); x.beginPath(); x.moveTo(0, 0); x.lineTo(W, H); x.moveTo(W, 0); x.lineTo(0, H); x.stroke();
   x.fillStyle = '#fff'; x.fillRect(W / 2 - 70, H / 2 - 16, 140, 32); x.fillStyle = '#000';
-  x.font = `bold ${Math.round(d * 2.2)}px Arial`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(`${lv('lW')}×${lv('lH')} mm`, W / 2, H / 2);
+  x.font = `bold ${Math.round(d * 2.2)}px Arial`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(no ? `#${no}  ${lv('lW')}×${lv('lH')}` : `${lv('lW')}×${lv('lH')} mm`, W / 2, H / 2);
   return binarize(cv);
 }
-$('btnLblTest').onclick = async () => { try { const cv = rotateCanvas(alignCanvas(), +$('lRot').value === 90 ? 90 : 0); await send($('lLang').value === 'tspl' ? tsplJob(cv, 1) : escposLabelJob([cv])); setStatus('Hizalama testi: çerçeve etiketin kenarlarına oturmalı', 'ok'); } catch (e) { fail(e); } };
+$('btnLblTest').onclick = async () => {
+  try {
+    const cols = +$('lCols').value || 1, cvs = [];
+    for (let i = 1; i <= 5; i++) for (let k = 0; k < cols; k++) cvs.push(rotateCanvas(alignCanvas(i), +$('lRot').value === 90 ? 90 : 0));
+    if ($('lLang').value === 'tspl') { for (const row of (cols > 1 ? composeRows(cvs) : cvs.filter((_, i) => i % cols === 0))) await send(tsplJob(row, 1, cols > 1 ? row.width / (lv('lDpi') || 8) : 0)); }
+    else { const keep = { cut: $('lCut').checked }; $('lCut').checked = false; try { await send(escposLabelJob(cvs)); } finally { $('lCut').checked = keep.cut; } }
+    setStatus('Hizalama testi basıldı: 1. ve 5. çerçevenin kaymasını ölç, sihirbaza yaz', 'ok');
+  } catch (e) { fail(e); }
+};
+$('btnCalApply').onclick = () => {
+  const d = lv('lDpi') || 8, f = parseFloat($('calFirst').value), l = parseFloat($('calLast').value), msgs = [];
+  if (!isNaN(f) && !isNaN(l)) { // drift over 4 labels → correct the gap
+    const g = Math.round((lv('lGap') - (l - f) / 4) * 10) / 10;
+    if (g < 0) return setStatus('Hesaplanan boşluk negatif çıktı; etiket yüksekliğini kontrol et', 'err');
+    $('lGap').value = g; store.set('lGap', String(g)); msgs.push(`boşluk ${g} mm (etiket adımı ${(lv('lH') + g).toFixed(1)} mm)`);
+  }
+  if (!isNaN(f) && f !== 0) { // start offset → shift the next job's start
+    const pitch = Math.round((lv('lH') + lv('lGap')) * d), s1 = Math.round(f * d);
+    lblState.skip = ((lblState.skip - s1) % pitch + pitch) % pitch; msgs.push(`başlangıç ${f > 0 ? f + ' mm erkene' : -f + ' mm geriye'} alındı`);
+  }
+  $('calFirst').value = ''; $('calLast').value = '';
+  setStatus(msgs.length ? 'Uygulandı: ' + msgs.join(', ') + '. Testi tekrarla.' : 'Önce ölçüleri yaz', msgs.length ? 'ok' : 'err');
+  preview();
+};
 
 // ---------- TOOLS ----------
 function rulerCanvas(W) {
@@ -909,6 +968,11 @@ function lblInfo() {
     else { const skip = Math.ceil((H + g / 2 + D) / pitch) - 1;
       t += skip > 0 ? ` ⚠ Her kesimde ${skip} etiket boş geçilir; kağıtta etiketler arası ${(skip * pitch + g).toFixed(1)} mm görünür. Fiş kağıdıyla deniyorsan "Sürekli kağıt"ı işaretle; israfsız kesim için "İş sonunda" seç.` : ' Her kesimde atlama yok.'; }
   }
+  const cols = +$('lCols').value || 1;
+  if (cols > 1 && $('lLang').value !== 'tspl') {
+    const need = lv('lOffX') + cols * lv('lW') + (cols - 1) * lv('lColGap'), head = paperW() / (lv('lDpi') || 8);
+    if (need > head) t += ` ⚠ ${cols} sütun ${need.toFixed(1)} mm genişlik istiyor ama baskı kafası ${head.toFixed(0)} mm basabiliyor; sağdaki etiketin ${(need - head).toFixed(1)} mm'si basılamaz.`;
+  }
   el.textContent = t;
 }
 function preview() { lblInfo();
@@ -918,7 +982,7 @@ function preview() { lblInfo();
     else if (tab === 'receipt') cv = stack([binarize(renderBlocks(receiptBlocks(), paperW())), ...($('rQr').value.trim() ? [placeholder('QR')] : [])]);
     else if (tab === 'image') cv = imageCanvas() || placeholder('Resim yok');
     else if (tab === 'code') cv = stack([...($('cCaption').value ? [binarize(renderBlocks([{ text: $('cCaption').value, size: 28, bold: true, align: 'center' }], paperW()))] : []), placeholder($('cType').selectedOptions[0].text + ': ' + $('cData').value.slice(0, 24), $('cType').value === 'qr' ? 160 : 100)]);
-    else if (tab === 'label') { cv = labelPrintCanvas({}); }
+    else if (tab === 'label') { const one = labelPrintCanvas({}); cv = (+$('lCols').value || 1) > 1 ? composeRows([one, one])[0] : one; }
     else cv = rulerCanvas(paperW());
   } catch (e) { cv = placeholder('Hata: ' + e.message); }
   const t = $('cv'); t.width = cv.width; t.height = cv.height; t.getContext('2d').drawImage(cv, 0, 0);
