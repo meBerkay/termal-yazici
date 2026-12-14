@@ -247,6 +247,7 @@ Su ; 3 ; 10</textarea></label>
         <div class="row">
           <label class="inl">1. çerçeve kayması (mm) <input id="calFirst" type="number" step="0.5" style="width:80px"></label>
           <label class="inl">5. çerçeve kayması (mm) <input id="calLast" type="number" step="0.5" style="width:80px"></label>
+          <label class="inl">Sol kenar kayması (mm, solda taşıyorsa eksi) <input id="calX" type="number" step="0.5" style="width:80px"></label>
           <button id="btnCalApply" class="sec sm">Uygula</button>
         </div>
       </div>
@@ -775,10 +776,16 @@ function tsplJob(cv, qty, wOverride) {
 // ---- ESC/POS label stream (receipt printer + label roll) ----
 // Head position is tracked in "rows" from the start of the first label of a job.
 let lblState = { skip: 0 }; // rows to feed at next job start to reach a label start
-// Paper feed as blank raster rows. This printer ignores ESC J (feed n dots), but it always advances for image rows.
+// Paper feed. This printer ignores ESC J AND skips raster rows that are completely white.
+// So feed rows are sent as full-width raster with ONE dot in the far-right column (outside the label,
+// where there is no paper on a 40 mm roll) on the first and last row of each band – then they can't be skipped.
 function feedRows(n) {
-  n = Math.round(n); const o = [];
-  while (n > 0) { const k = Math.min(255, n); o.push(GS, 0x76, 0x30, 0x00, 1, 0, k, 0, ...new Array(k).fill(0)); n -= k; }
+  n = Math.round(n); const o = []; const bw = paperW() / 8, lastBit = 0x01; // x = paperW-1
+  while (n > 0) {
+    const k = Math.min(255, n), band = new Array(bw * k).fill(0);
+    band[bw - 1] = lastBit; band[bw * k - 1] = lastBit;
+    o.push(GS, 0x76, 0x30, 0x00, bw & 0xff, bw >> 8, k, 0, ...band); n -= k;
+  }
   return o;
 }
 function labelX(cvW) {
@@ -808,7 +815,9 @@ function sliceCanvas(cv, y0, y1) { const c = newCanvas(cv.width, y1 - y0); c.get
 function escposLabelJob(cvs) {
   // Sequential only: print → feed → cut. No cut command is ever sent in the middle of an image.
   const d = lv('lDpi') || 8;
-  const prep = composeRows(cvs);
+  const prep = composeRows(cvs).map(img => { // widen to full head width + anchor dots (prevents white-row skipping)
+    const W = paperW(), c = newCanvas(Math.max(W, img.width), img.height), x = c.getContext('2d');
+    x.drawImage(img, 0, 0); x.fillStyle = '#000'; x.fillRect(c.width - 1, 0, 1, 1); x.fillRect(c.width - 1, c.height - 1, 1, 1); return c; });
   const h = prep[0].height, gap = Math.round(lv('lGap') * d), pitch = h + gap, half = Math.round(gap / 2);
   const D = Math.round(lv('lCutDist') * d), cutOn = $('lCut').checked, each = $('lCutMode').value === 'each', eject = $('lEject').checked;
   const out = [[ESC, 0x40, ESC, 0x32], feedRows(lblState.skip + Math.max(0, Math.round(lv('lOffY') * d)))];
@@ -912,7 +921,9 @@ $('btnCalApply').onclick = () => {
     const pitch = Math.round((lv('lH') + lv('lGap')) * d), s1 = Math.round(f * d);
     lblState.skip = ((lblState.skip - s1) % pitch + pitch) % pitch; msgs.push(`başlangıç ${f > 0 ? f + ' mm erkene' : -f + ' mm geriye'} alındı`);
   }
-  $('calFirst').value = ''; $('calLast').value = '';
+  const cx = parseFloat($('calX').value);
+  if (!isNaN(cx) && cx !== 0) { const nx = Math.round((lv('lOffX') - cx) * 2) / 2; $('lOffX').value = nx; store.set('lOffX', String(nx)); msgs.push(`Kaydırma X ${nx} mm`); }
+  $('calFirst').value = ''; $('calLast').value = ''; $('calX').value = '';
   setStatus(msgs.length ? 'Uygulandı: ' + msgs.join(', ') + '. Testi tekrarla.' : 'Önce ölçüleri yaz', msgs.length ? 'ok' : 'err');
   preview();
 };
