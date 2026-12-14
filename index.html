@@ -775,7 +775,12 @@ function tsplJob(cv, qty, wOverride) {
 }
 // ---- ESC/POS label stream (receipt printer + label roll) ----
 // Head position is tracked in "rows" from the start of the first label of a job.
-let lblState = { skip: 0 }; // rows to feed at next job start to reach a label start
+// rows to feed at next job start to reach a label start – saved so a page reload doesn't lose the position on the roll
+const lblState = {
+  get skip() { return store.get('lblSkip', 0); },
+  set skip(v) { store.set('lblSkip', Math.max(0, Math.round(v) || 0)); },
+  lastWasted: 0
+};
 // Paper feed. This printer ignores ESC J AND skips raster rows that are completely white.
 // So feed rows are sent as full-width raster with ONE dot in the far-right column (outside the label,
 // where there is no paper on a 40 mm roll) on the first and last row of each band – then they can't be skipped.
